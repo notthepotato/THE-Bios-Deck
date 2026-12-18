@@ -115,4 +115,6 @@ The RP2040-Zero uses the standard UF2 bootloader:
 
 Designed by **notthepotato**.
 
-<!-- TODO: add a license -->
+## License
+
+MIT, see [LICENSE](LICENSE). This covers the board files, schematics, layer views and renders.
