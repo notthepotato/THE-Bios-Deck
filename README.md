@@ -19,27 +19,56 @@ Every manufacturer uses a different key to enter setup (Del, F2, F1, F10, Esc…
 ## How it works
 
 1. Plug the Deck into a USB port on the target PC.
-2. Turn the knob to pick the brand on the OLED, then press the knob to select it.
-3. Restart (or power on) the PC.
+2. Turn the knob to the PC's brand.
+3. Press the knob. The display says **READY**.
+4. Restart (or switch on) the PC. The Deck notices, and taps the right key until you're in the BIOS.
 
-The Deck shows up as a normal USB keyboard and keeps sending that brand's setup key while the PC boots, so you land straight in the BIOS.
+<p align="center">
+  <img src="docs/screens/menu.png" alt="ASUS motherboards, BIOS: DEL/F2" width="380">
+  <img src="docs/screens/ready.png" alt="READY, BIOS DEL/F2, Restart the PC" width="380"><br>
+  <img src="docs/screens/tapping.png" alt="Tapping F2, with a bar for the time left" width="380">
+  <img src="docs/screens/done.png" alt="DONE. Not in the BIOS? Press: try again" width="380">
+</p>
 
-<!-- TODO: describe what the two key switches (BTN_0 / BTN_1) do in the firmware -->
+| | Press | Hold |
+|---|---|---|
+| **Knob** or **left key** | get ready for the **BIOS** | start tapping right now |
+| **Right key** | get ready for the **boot menu** (to boot from a USB stick) | start tapping right now |
+| Any of them, while it's ready or tapping | stop | |
 
-### Typical BIOS keys by brand
+**It waits for the restart before it types anything.** Delete, sent to a running Windows, would delete whatever is selected! The Deck can tell from USB when the PC has restarted, and usually who's there: a BIOS asks a keyboard for the simple "boot protocol", an operating system doesn't. It stops after 30 seconds, or at once when the operating system starts. (If it can't tell the two apart, it stops after 6 seconds. Holding the knob skips the waiting, so only do that while the PC is starting.)
 
-<!-- TODO: keep this table in sync with the brand list in the firmware -->
+**Restart, don't shut down.** Windows' Fast Startup skips the BIOS keys after a shutdown. If the key still does nothing, the PC's own "Fast Boot" may be leaving USB keyboards out: in Windows, hold **Shift** and click **Restart**, then choose *Troubleshoot > Advanced options > UEFI Firmware Settings*.
 
-| Brand | Setup key |
-|---|---|
-| ASUS | `Del` (desktop boards), `F2` (laptops) |
-| MSI | `Del` |
-| Gigabyte / AORUS | `Del` |
-| ASRock | `F2` or `Del` |
-| Dell | `F2` |
-| HP | `Esc` then `F10` |
-| Lenovo | `F1` (ThinkPad / ThinkCentre), `F2` (IdeaPad) |
-| Acer | `F2` (`Del` on some desktops) |
+Many PCs cut the USB power for a moment when they restart. The Deck remembers what it was doing, and your brand.
+
+The little LED breathes while the Deck is ready, and blinks with every key it taps. A double blink means it can't find its display.
+
+### The brands and their keys
+
+| Brand | | BIOS | Boot menu |
+|---|---|---|---|
+| **Not sure** | most PCs | `Del` and `F2` | `F12` and `F11` |
+| ASUS | motherboards | `Del` and `F2` | `F8` |
+| ASUS | laptops | `F2` | `Esc` |
+| MSI |  | `Del` | `F11` |
+| Gigabyte | and AORUS | `Del` | `F12` |
+| ASRock |  | `F2` and `Del` | `F11` |
+| Dell | and Alienware | `F2` | `F12` |
+| HP |  | `F10` | `F9` |
+| Lenovo | ThinkPad/Centre | `F1` | `F12` |
+| Lenovo | IdeaPad, Legion | `F2` | `F12` |
+| Acer |  | `F2` and `Del` | `F12` |
+| Biostar |  | `Del` | `F9` |
+| EVGA |  | `Del` | `F7` |
+| Framework |  | `F2` | `F12` |
+| Fujitsu |  | `F2` | `F12` |
+| Intel | NUC | `F2` | `F10` |
+| Samsung | laptops | `F2` | `Esc` and `F12` |
+| Supermicro |  | `Del` | `F11` |
+| Toshiba | and Dynabook | `F2` | `F12` |
+
+Not there, or your PC wants another key? Add a line to [`firmware/src/brands.c`](firmware/src/brands.c).
 
 ## Hardware
 
@@ -71,11 +100,10 @@ The Deck shows up as a normal USB keyboard and keeps sending that brand's setup 
 | 5V | 5V | OLED VIN, TP2 |
 | 3V3 | 3V3 | Pull-ups, TP1 |
 
-**Firmware notes**
+**Good to know**
 
-- The encoder switch and both key switches pull to GND and have **no external pull-ups**, so enable the internal pull-ups on GP14, GP27 and GP28.
-- The encoder A/B lines already have 10 kΩ pull-ups on the board.
-- The RP2040-Zero's own RGB LED (GP16) isn't used by the board and is free for status.
+- **The display's SDA and SCL are swapped on v1.0**: the schematic connects the SCL net to Q1's SDA pin and the other way round. The firmware tries both ways, so v1.0 boards work as they are. (The RP2040's own I²C can't swap its pins, so other firmware needs I²C in software too.)
+- The encoder switch and both key switches pull to GND and have no external pull-ups; the firmware turns on the RP2040's own.
 
 ### Bill of materials
 
@@ -91,24 +119,23 @@ The Deck shows up as a normal USB keyboard and keeps sending that brand's setup 
 | TP1–TP4 | Keystone 5003 test point | 4 | Optional |
 | — | Knob + 2 MX keycaps | — | |
 
-## Flashing firmware
+## Flashing the firmware
 
-<!-- TODO: link the firmware source / .uf2 release here -->
-
-The RP2040-Zero uses the standard UF2 bootloader:
-
-1. Hold the **BOOT** button on the RP2040-Zero while plugging it into your computer (or hold BOOT and tap RESET).
+1. Hold the **BOOT** button on the RP2040-Zero while plugging it into your computer. (Later, just hold **both keys** while plugging in.)
 2. It shows up as a USB drive called `RPI-RP2`.
-3. Drag the `.uf2` file onto the drive. The board reboots and runs the new firmware.
+3. Drag [`bios-deck.uf2`](firmware/prebuilt/bios-deck.uf2) onto it. The Deck restarts with the new firmware.
+
+Building it yourself, and how it's tested: [`firmware/README.md`](firmware/README.md). Tested in an emulated RP2040 with a pretend PC and display. **Not yet on a real board.**
 
 ## Repo layout
 
 ```
+├── firmware/              The firmware, its tests, and a ready-made .uf2
 ├── BIOS-DECK-LITE/        Lite board files
 ├── Schematic/
 │   └── BIOS Deck Lite.pdf   Full schematic
 ├── Layer views/           Top/bottom copper and designator PDFs
-└── docs/                  Top and bottom renders
+└── docs/                  Top and bottom renders, pictures of the display
 ```
 
 ## Credits
@@ -117,4 +144,4 @@ Designed by **notthepotato**.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). This covers the board files, schematics, layer views and renders.
+MIT, see [LICENSE](LICENSE). This covers the board files, schematics, layer views, renders and the firmware. The ready-made `.uf2` also contains the [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD 3-clause) and [TinyUSB](https://github.com/hathach/tinyusb) (MIT). The font is public domain.

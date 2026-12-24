@@ -1,0 +1,4 @@
+firmware/build/
+node_modules/
+deck_test
+__pycache__/

@@ -1,0 +1,40 @@
+name: Firmware
+
+# Every push: tests the Deck's logic, builds the firmware, and runs it in an emulated RP2040.
+# The .uf2 is under the run's "Artifacts".
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The Deck's logic
+        run: cc -std=c11 -Wall -Wextra -Werror -Isrc test/deck_test.c src/deck.c src/brands.c -o /tmp/deck_test && /tmp/deck_test
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build > /dev/null
+      - name: Pico SDK
+        run: |
+          git clone -q --depth 1 -b 2.2.0 https://github.com/raspberrypi/pico-sdk /tmp/pico-sdk
+          git -C /tmp/pico-sdk submodule update -q --init --depth 1 lib/tinyusb
+      - name: Build
+        run: |
+          PICO_SDK_PATH=/tmp/pico-sdk cmake -S . -B build -G Ninja > /dev/null
+          ninja -C build
+      - name: Run it in an emulated RP2040
+        run: cd test/emulator && npm install --silent && node run.mjs ../../build/bios-deck.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bios-deck-uf2
+          path: firmware/build/bios-deck.uf2
