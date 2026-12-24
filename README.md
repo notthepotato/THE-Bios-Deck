@@ -21,7 +21,8 @@ Every manufacturer uses a different key to enter setup (Del, F2, F1, F10, Esc…
 1. Plug the Deck into a USB port on the target PC.
 2. Turn the knob to the PC's brand.
 3. Press the knob. The display says **READY**.
-4. Restart (or switch on) the PC. The Deck notices, and taps the right key until you're in the BIOS.
+4. Restart (or switch on) the PC. The Deck notices, and starts tapping the right key.
+5. Once the BIOS is open, press the knob to stop. The Deck can't see the screen, and in some BIOSes the same key does something else (F10 is often *Save and exit*).
 
 <p align="center">
   <img src="docs/screens/menu.png" alt="ASUS motherboards, BIOS: DEL/F2" width="380">
@@ -37,6 +38,8 @@ Every manufacturer uses a different key to enter setup (Del, F2, F1, F10, Esc…
 | Any of them, while it's ready or tapping | stop | |
 
 **It waits for the restart before it types anything.** Delete, sent to a running Windows, would delete whatever is selected! The Deck can tell from USB when the PC has restarted, and usually who's there: a BIOS asks a keyboard for the simple "boot protocol", an operating system doesn't. It stops after 30 seconds, or at once when the operating system starts. (If it can't tell the two apart, it stops after 6 seconds. Holding the knob skips the waiting, so only do that while the PC is starting.)
+
+**Don't let the PC sleep while the Deck is ready.** Waking up can look just like a restart, and then it types into the running system. Press the knob to cancel first.
 
 **Restart, don't shut down.** Windows' Fast Startup skips the BIOS keys after a shutdown. If the key still does nothing, the PC's own "Fast Boot" may be leaving USB keyboards out: in Windows, hold **Shift** and click **Restart**, then choose *Troubleshoot > Advanced options > UEFI Firmware Settings*.
 
