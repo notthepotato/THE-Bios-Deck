@@ -30,6 +30,10 @@ In VS Code, the Raspberry Pi Pico extension can import this folder. The result i
 | `src/usb_descriptors.c` | a plain boot keyboard, so every BIOS gets it |
 | `src/main.c` | connects it all |
 
+## The demo
+
+[`demo/`](../demo) puts `deck.c`, `brands.c` and `screen.c` on a web page. `pip install ziglang && python3 demo/build.py` makes `demo/index.html`; the copy on the website is in the [notthepotato.github.io](https://github.com/notthepotato/notthepotato.github.io) repo, under `bios-deck/`.
+
 ## Test
 
 All of this also runs on GitHub for every push:

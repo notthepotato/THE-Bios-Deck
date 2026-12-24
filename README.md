@@ -16,6 +16,8 @@ A tiny USB macro pad that gets you into the BIOS for you. Pick the motherboard b
 
 Every manufacturer uses a different key to enter setup (Del, F2, F1, F10, Esc…), and with fast boot you get maybe a second to hit it. If you work on a lot of different machines, guessing the key and mashing it at the right moment gets old fast. The BIOS Deck remembers the keys so you don't have to.
 
+**[Try it in your browser](https://notthepotato.github.io/bios-deck/)**: the firmware's own menu and tapping code, with a pretend PC to restart.
+
 ## How it works
 
 1. Plug the Deck into a USB port on the target PC.

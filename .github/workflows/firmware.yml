@@ -38,3 +38,14 @@ jobs:
         with:
           name: bios-deck-uf2
           path: firmware/build/bios-deck.uf2
+
+  demo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q ziglang playwright && playwright install chromium --with-deps > /dev/null
+      - name: Build the demo page and use it in a browser
+        run: python demo/build.py && python demo/test.py

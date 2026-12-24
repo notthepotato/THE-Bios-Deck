@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try THE BIOS Deck</title>
+<meta name="description" content="A BIOS Deck you can try in the browser, running the firmware's own code.">
+<style>
+:root { color-scheme: dark; --line: #333; --dim: #a3a3a3; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #000; color: #dadada; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 24px 18px 48px; }
+h1 { color: #fff; font-size: 1.7rem; line-height: 1.2; margin: 0 0 6px; }
+p { margin: 0 0 14px; max-width: 68ch; }
+a { color: #fff; }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin: 18px 0; align-items: stretch; }
+.box { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: #0d0d0d; display: flex; flex-direction: column; gap: 14px; }
+.box h2 { margin: 0; font-size: 1rem; color: #fff; }
+#oled { width: 100%; max-width: 420px; margin: 0 auto; display: block; background: #000; border: 6px solid #1c1c1c; border-radius: 6px; image-rendering: pixelated; }
+.controls { display: flex; justify-content: center; align-items: center; gap: 14px; flex-wrap: wrap; }
+button, select { font: inherit; color: #fff; background: #1b1b1b; border: 1px solid #555; border-radius: 8px; padding: 9px 13px; cursor: pointer; touch-action: manipulation; }
+button:hover { border-color: #aaa; }
+button:active { background: #333; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.press { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#knob { width: 92px; height: 92px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #555, #181818 70%); position: relative; touch-action: none; }
+#knob i { position: absolute; left: 50%; top: 7px; width: 4px; height: 18px; margin-left: -2px; background: #fff; border-radius: 2px; transform-origin: 2px 39px; }
+#led { width: 12px; height: 12px; border-radius: 50%; background: #3b82f6; opacity: .08; box-shadow: 0 0 12px #3b82f6; }
+.screen { flex: 1; min-height: 210px; border-radius: 8px; border: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; white-space: pre-line; background: #000; }
+.screen.os { background: #12396b; color: #fff; }
+.screen.bios { background: #0b0b8f; color: #fff; font-family: ui-monospace, Consolas, monospace; }
+.screen b { font-size: 1.25rem; color: #fff; }
+#say { min-height: 3em; border-left: 3px solid #777; padding-left: 12px; color: #fff; }
+.small { color: var(--dim); font-size: .9rem; }
+@media (max-width: 720px) { .desk { grid-template-columns: minmax(0, 1fr); } .screen { min-height: 96px; } .desk { gap: 12px; } .box { padding: 12px; gap: 10px; } .box[aria-label="The PC"] { order: -1; } .box h2 select { max-width: 68%; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Try THE BIOS Deck</h1>
+  <p>A USB macro pad that gets you into the BIOS. This one runs the real firmware's code for the menu, the display and the tapping. Only the PC is pretend.</p>
+  <p id="say" aria-live="polite"></p>
+  <div class="desk">
+    <section class="box" aria-label="The Deck">
+      <h2>The Deck</h2>
+      <canvas id="oled" width="128" height="32" role="img" aria-label="The Deck's display"></canvas>
+      <div class="controls">
+        <button id="left" aria-label="Turn the knob left">&#8634;</button>
+        <button id="knob" class="press" aria-label="Knob: press, or hold"><i></i></button>
+        <button id="right" aria-label="Turn the knob right">&#8635;</button>
+        <span id="led" title="LED"></span>
+      </div>
+      <div class="controls">
+        <button id="keyL" class="press">Left key: BIOS</button>
+        <button id="keyR" class="press">Right key: boot menu</button>
+      </div>
+      <div class="small">Turn the knob with the arrows, the mouse wheel, or by dragging it sideways. Holding the knob or a key starts tapping right away.</div>
+    </section>
+    <section class="box" aria-label="The PC">
+      <h2><label for="pc">The PC:</label> <select id="pc"></select></h2>
+      <div class="screen" id="screen"></div>
+      <div class="controls"><button id="restart">Restart the PC</button></div>
+    </section>
+  </div>
+  <p class="small">The board, the firmware and how it all works: <a href="https://github.com/notthepotato/THE-Bios-Deck">THE-Bios-Deck on GitHub</a>.</p>
+</main>
+<script>
+(async () => {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const bytes = Uint8Array.from(atob('@WASM@'), (c) => c.charCodeAt(0));
+/* the C library wants these, but nothing here prints or reads files */
+const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: new Proxy({}, { get: () => () => 0 }) });
+const fw = instance.exports;
+if (fw._initialize) fw._initialize();
+const text = (p) => { const m = new Uint8Array(fw.memory.buffer); let s = ''; while (m[p]) s += String.fromCharCode(m[p++]); return s; };
+const now = () => Math.floor(performance.now());
+const MENU = 0, READY = 1, TAPPING = 2, DONE = 3;
+
+/* ---- the PC ---- */
+const POST_MS = 5000;
+const names = [];
+for (let i = 1; i < fw.brands(); i++) {            /* 0 is "not sure" */
+  const models = text(fw.brand_models(i));
+  names[i] = text(fw.brand_name(i)) + (models === 'all' ? '' : ` (${models})`);
+  $('pc').add(new Option(names[i], i));
+}
+$('pc').value = 6;
+let pc = 'os', since = now(), typed = '', recognized = true;
+function show(kind, title, more = '') {
+  $('screen').className = 'screen ' + kind;
+  $('screen').innerHTML = '<b></b><span></span>';
+  $('screen').firstChild.textContent = title;
+  $('screen').lastChild.textContent = more;
+}
+function go(to) {
+  pc = to; since = now(); typed = ''; recognized = false;
+  if (to === 'off') { fw.lost(now()); show('', 'Restarting...'); }
+  if (to === 'post') { fw.found(now()); show('', names[$('pc').value], 'Starting up. Press the setup key now, or miss it...'); }
+  if (to === 'os') { fw.found(now()); show('os', 'Your desktop', 'The operating system is running.'); }
+  if (to === 'bios') show('bios', 'BIOS SETUP', 'You are in!');
+  if (to === 'boot') show('bios', 'BOOT MENU', '1. USB stick\n2. Internal drive');
+}
+function pcStep(t) {
+  const age = t - since;
+  if (pc === 'off' && age > 1500) go('post');
+  /* a BIOS asks for the simple keyboard, an operating system reads the full description */
+  else if ((pc === 'post' || pc === 'os') && !recognized && age > 60) { recognized = true; fw.host_is(pc === 'post' ? 1 : 0, t); }
+  else if (pc === 'post' && age > POST_MS) go('os');
+}
+function pcKey(key) {
+  const name = text(fw.key_label(key));
+  if (pc === 'post' && now() - since > 1200) {
+    const what = fw.opens(+$('pc').value, key);
+    if (what) go(what === 1 ? 'bios' : 'boot');
+  } else if (pc === 'os') {
+    typed = (typed + ' ' + name).slice(-60);
+    show('os', 'Your desktop', `Typed into the running system:\n${typed}`);
+  }
+}
+
+/* ---- what to do next ---- */
+function advice() {
+  const s = fw.state();
+  if (pc === 'bios' || pc === 'boot') return s === TAPPING ? "You're in! The Deck can't see the screen, so press the knob to stop it." : 'That was it. Restart the PC to go again, maybe with another brand.';
+  if (s === READY) return 'It is ready, and types nothing until the PC restarts. Now restart the PC.';
+  if (s === TAPPING) return pc === 'os' ? 'Holding skips the wait, so the keys go to the running system. Press the knob to stop.' : 'The Deck noticed the restart and is tapping the key.';
+  if (s === DONE) return 'The PC got past the BIOS. Is the right brand on the display? Press the knob to try again.';
+  return "Turn the knob to the PC's brand, then press the knob.";
+}
+
+/* ---- knob and keys ---- */
+let angle = 0;
+function turn(n) { angle += 15 * n; $('knob').firstChild.style.transform = `rotate(${angle}deg)`; fw.turn(n, now()); }
+$('left').onclick = () => turn(-1);
+$('right').onclick = () => turn(1);
+$('knob').addEventListener('wheel', (e) => { e.preventDefault(); turn(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+function button(el, bootMenu, drags) {
+  let timer = 0, x = 0, moved = false, down = false;
+  const start = () => {
+    down = true; moved = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => { down = false; fw.hold(bootMenu, now()); }, 700);      /* HOLD_MS */
+  };
+  const end = (ok) => { clearTimeout(timer); if (down && ok && !moved) fw.press(bootMenu, now()); down = false; };
+  el.addEventListener('pointerdown', (e) => { if (e.button) return; el.setPointerCapture(e.pointerId); x = e.clientX; start(); });
+  el.addEventListener('pointermove', (e) => {
+    if (!drags || !el.hasPointerCapture(e.pointerId) || Math.abs(e.clientX - x) < 14) return;
+    moved = true; clearTimeout(timer);
+    turn(e.clientX > x ? 1 : -1); x = e.clientX;
+  });
+  el.addEventListener('pointerup', () => end(true));
+  el.addEventListener('pointercancel', () => end(false));
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('keydown', (e) => {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); start(); }
+    if (drags && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); turn(e.key === 'ArrowLeft' ? -1 : 1); }
+  });
+  el.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); end(true); } });
+}
+button($('knob'), 0, true);
+button($('keyL'), 0, false);
+button($('keyR'), 1, false);
+$('restart').onclick = () => go('off');
+$('pc').onchange = () => go('off');
+
+/* ---- all together ---- */
+const ctx = $('oled').getContext('2d'), image = ctx.createImageData(128, 32);
+let last = 0, said = '';
+function step() {
+  const t = now();
+  pcStep(t);
+  const key = fw.tick(t);
+  if (key && key !== last) pcKey(key);
+  last = key;
+  const s = fw.state();
+  $('led').style.opacity = s === TAPPING ? (key ? 1 : .15) : s === READY ? .15 + .7 * (1 - Math.abs(t % 2400 - 1200) / 1200) : .08;
+  const say = advice();
+  if (say !== said) $('say').textContent = said = say;
+}
+function draw() {
+  step();
+  const px = new Uint8Array(fw.memory.buffer, fw.pixels(), 512);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 128; x++) {
+    const on = (px[(y >> 3) * 128 + x] >> (y & 7)) & 1, o = 4 * (y * 128 + x);
+    image.data[o] = on ? 190 : 4; image.data[o + 1] = on ? 225 : 6; image.data[o + 2] = on ? 255 : 10; image.data[o + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  requestAnimationFrame(draw);
+}
+fw.start(0, now());
+go('os');
+draw();
+})();
+</script>
+</body>
+</html>
