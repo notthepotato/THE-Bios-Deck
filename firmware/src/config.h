@@ -20,4 +20,4 @@
 #define OFF_AFTER_MS      600000
 
 #define VERSION_MAJOR     1
-#define VERSION_MINOR     0
+#define VERSION_MINOR     1

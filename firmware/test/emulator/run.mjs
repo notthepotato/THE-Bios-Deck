@@ -44,7 +44,7 @@ const parts = {
     b.turn(6);
     shows(b, 'menu-06', '6 clicks to the right: DELL');
     b.turn(-7);
-    shows(b, 'menu-18', '7 to the left: around the corner to the last one');
+    shows(b, 'menu-19', '7 to the left: around the corner to the last one');
     b.turn(7, 2);
     shows(b, 'menu-06', 'and back, turned fast');
     b.run(2000);

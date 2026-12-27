@@ -174,6 +174,12 @@ int main(void) {
         const brand_t *b = &brands[i];
         CHECK(strlen(b->name) && strlen(b->name) <= 8 && strlen(b->models) <= 16, "%s fits the screen", b->name);
         CHECK(b->setup[0] && b->menu[0], "%s has both keys", b->name);
+        size_t setup = 5, menu = 5;   // "BIOS:" and "Boot:", then a space or a slash before each key
+        for (int k = 0; k < MAX_KEYS; k++) {
+            if (b->setup[k]) setup += 1 + strlen(key_name(b->setup[k]));
+            if (b->menu[k]) menu += 1 + strlen(key_name(b->menu[k]));
+        }
+        CHECK(setup <= 16 && menu <= 16, "%s: its keys fit the screen", b->name);
         for (int k = 0; k < MAX_KEYS; k++) {
             CHECK(!b->setup[k] || strcmp(key_name(b->setup[k]), "?"), "%s: key %d has a name", b->name, k);
             CHECK(!b->menu[k] || strcmp(key_name(b->menu[k]), "?"), "%s: menu key %d has a name", b->name, k);

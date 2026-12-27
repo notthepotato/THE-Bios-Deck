@@ -23,7 +23,8 @@ const brand_t brands[] = {
     {"FRAMEWRK", "Framework",         {F2},         {F12}},
     {"FUJITSU",  "all",               {F2},         {F12}},
     {"INTEL",    "NUC",               {F2},         {F10}},
-    {"SAMSUNG",  "laptops",           {F2},         {ESC, F12}},
+    {"MINI PC",  "Beelink & others",  {DEL},        {F7, F11}},
+    {"SAMSUNG",  "laptops",           {F2},         {F10, F12}},   // no ESC: it would close the menu F10 opens
     {"SUPERMIC", "Supermicro",        {DEL},        {F11}},
     {"TOSHIBA",  "and Dynabook",      {F2},         {F12}},
 };
