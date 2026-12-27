@@ -69,9 +69,14 @@ The little LED breathes while the Deck is ready, and blinks with every key it ta
 | Framework |  | `F2` | `F12` |
 | Fujitsu |  | `F2` | `F12` |
 | Intel | NUC | `F2` | `F10` |
+| Mini PCs* | Beelink, Minisforum | `Del` | `F7` (some use `F11`) |
 | Samsung | laptops | `F2` | `Esc` and `F12` |
 | Supermicro |  | `Del` | `F11` |
 | Toshiba | and Dynabook | `F2` | `F12` |
+
+\* Mini PCs aren't on the knob yet. Until they are, pick EVGA: it taps the same keys, `Del` and `F7`.
+
+On some Acers, the boot menu has to be turned on in the BIOS first.
 
 Not there, or your PC wants another key? Add a line to [`firmware/src/brands.c`](firmware/src/brands.c).
 
