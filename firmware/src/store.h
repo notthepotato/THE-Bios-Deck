@@ -6,6 +6,8 @@
 typedef struct {
     uint8_t brand;
     bool boot_menu, ready;
+    bool presets;       // it showed the presets, not the BIOS keys
+    uint8_t preset;
 } saved_t;
 
 saved_t store_load(void);

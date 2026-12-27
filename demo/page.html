@@ -54,7 +54,7 @@ button:active { background: #333; }
         <button id="keyL" class="press">Left key: BIOS</button>
         <button id="keyR" class="press">Right key: boot menu</button>
       </div>
-      <div class="small">Turn the knob with the arrows, the mouse wheel, or by dragging it sideways. Holding the knob or a key starts tapping right away.</div>
+      <div class="small">Turn the knob with the arrows, the mouse wheel, or by dragging it sideways. Holding a key starts tapping right away. Holding the knob opens a menu, with presets for when the PC is running.</div>
     </section>
     <section class="box" aria-label="The PC">
       <h2><label for="pc">The PC:</label> <select id="pc"></select></h2>
@@ -75,7 +75,7 @@ const fw = instance.exports;
 if (fw._initialize) fw._initialize();
 const text = (p) => { const m = new Uint8Array(fw.memory.buffer); let s = ''; while (m[p]) s += String.fromCharCode(m[p++]); return s; };
 const now = () => Math.floor(performance.now());
-const MENU = 0, READY = 1, TAPPING = 2, DONE = 3;
+const READY = 1, TAPPING = 2, DONE = 3, TOP = 4, PRESETS = 5, EDIT = 6;
 
 /* ---- the PC ---- */
 const POST_MS = 5000;
@@ -122,6 +122,9 @@ function pcKey(key) {
 /* ---- what to do next ---- */
 function advice() {
   const s = fw.state();
+  if (s === TOP) return 'Turn the knob to what you want, then press it. PRESETS makes the Deck a small macro pad.';
+  if (s === PRESETS) return 'Turn the knob to a preset. The left key, the right key and the knob type what it says. Hold the knob for the menu.';
+  if (s === EDIT) return 'A real Deck is now a small USB drive, and the BIOS Deck app changes its presets. Press the knob to go back.';
   if (pc === 'bios' || pc === 'boot') return s === TAPPING ? "You're in! The Deck can't see the screen, so press the knob to stop it." : 'That was it. Restart the PC to go again, maybe with another brand.';
   if (s === READY) return 'It is ready, and types nothing until the PC restarts. Now restart the PC.';
   if (s === TAPPING) return pc === 'os' ? 'Holding skips the wait, so the keys go to the running system. Press the knob to stop.' : 'The Deck noticed the restart and is tapping the key.';
@@ -135,14 +138,14 @@ function turn(n) { angle += 15 * n; $('knob').firstChild.style.transform = `rota
 $('left').onclick = () => turn(-1);
 $('right').onclick = () => turn(1);
 $('knob').addEventListener('wheel', (e) => { e.preventDefault(); turn(e.deltaY > 0 ? 1 : -1); }, { passive: false });
-function button(el, bootMenu, drags) {
+function button(el, what, drags) {
   let timer = 0, x = 0, moved = false, down = false;
   const start = () => {
     down = true; moved = false;
     clearTimeout(timer);
-    timer = setTimeout(() => { down = false; fw.hold(bootMenu, now()); }, 700);      /* HOLD_MS */
+    timer = setTimeout(() => { down = false; fw.hold(what, now()); }, 700);      /* HOLD_MS */
   };
-  const end = (ok) => { clearTimeout(timer); if (down && ok && !moved) fw.press(bootMenu, now()); down = false; };
+  const end = (ok) => { clearTimeout(timer); if (down && ok && !moved) fw.press(what, now()); down = false; };
   el.addEventListener('pointerdown', (e) => { if (e.button) return; el.setPointerCapture(e.pointerId); x = e.clientX; start(); });
   el.addEventListener('pointermove', (e) => {
     if (!drags || !el.hasPointerCapture(e.pointerId) || Math.abs(e.clientX - x) < 14) return;
@@ -158,7 +161,7 @@ function button(el, bootMenu, drags) {
   });
   el.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); end(true); } });
 }
-button($('knob'), 0, true);
+button($('knob'), 2, true);
 button($('keyL'), 0, false);
 button($('keyR'), 1, false);
 $('restart').onclick = () => go('off');
@@ -173,6 +176,8 @@ function step() {
   const key = fw.tick(t);
   if (key && key !== last) pcKey(key);
   last = key;
+  const played = fw.played();
+  if (played && pc === 'os') show('os', 'Your desktop', `The Deck pressed ${text(played)}`);
   const s = fw.state();
   $('led').style.opacity = s === TAPPING ? (key ? 1 : .15) : s === READY ? .15 + .7 * (1 - Math.abs(t % 2400 - 1200) / 1200) : .08;
   const say = advice();

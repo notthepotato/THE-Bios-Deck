@@ -14,7 +14,8 @@ src = here.parent / "firmware" / "src"
 with tempfile.TemporaryDirectory() as tmp:
     wasm = pathlib.Path(tmp) / "deck.wasm"
     subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "wasm32-wasi", "-mexec-model=reactor", "-Oz", "-s",
-                    "-Wall", "-Wextra", f"-I{src}", here / "demo.c", src / "deck.c", src / "brands.c", src / "screen.c",
+                    "-Wall", "-Wextra", f"-I{src}", here / "demo.c", src / "deck.c", src / "brands.c", src / "presets.c",
+                    src / "screen.c",
                     "-o", wasm], check=True)
     code = base64.b64encode(wasm.read_bytes()).decode()
 page = (here / "page.html").read_text(encoding="utf-8")

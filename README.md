@@ -35,11 +35,12 @@ Every manufacturer uses a different key to enter setup (Del, F2, F1, F10, Esc…
 
 | | Press | Hold |
 |---|---|---|
-| **Knob** or **left key** | get ready for the **BIOS** | start tapping right now |
+| **Left key** | get ready for the **BIOS** | start tapping right now |
 | **Right key** | get ready for the **boot menu** (to boot from a USB stick) | start tapping right now |
+| **Knob** | get ready for the **BIOS** | open the menu: BIOS, PRESETS or EDIT |
 | Any of them, while it's ready or tapping | stop | |
 
-**It waits for the restart before it types anything.** Delete, sent to a running Windows, would delete whatever is selected! The Deck can tell from USB when the PC has restarted, and usually who's there: a BIOS asks a keyboard for the simple "boot protocol", an operating system doesn't. It stops after 30 seconds, or at once when the operating system starts. (If it can't tell the two apart, it stops after 6 seconds. Holding the knob skips the waiting, so only do that while the PC is starting.)
+**It waits for the restart before it types anything.** Delete, sent to a running Windows, would delete whatever is selected! The Deck can tell from USB when the PC has restarted, and usually who's there: a BIOS asks a keyboard for the simple "boot protocol", an operating system doesn't. It stops after 30 seconds, or at once when the operating system starts. (If it can't tell the two apart, it stops after 6 seconds. Holding a key skips the waiting, so only do that while the PC is starting.)
 
 **Don't let the PC sleep while the Deck is ready.** Waking up can look just like a restart, and then it types into the running system. Press the knob to cancel first.
 
@@ -76,7 +77,27 @@ The little LED breathes while the Deck is ready, and blinks with every key it ta
 
 On some Acers, the boot menu has to be turned on in the BIOS first.
 
-Not there, or your PC wants another key? Add a line to [`firmware/src/brands.c`](firmware/src/brands.c).
+Not there, or your PC wants another key? Add it with the app, below.
+
+### Presets: your own keys
+
+When you're not getting into a BIOS, the Deck is a small macro pad. **Hold the knob**, turn to **PRESETS** and press. Now the knob picks a preset, and the left key, the right key and a press on the knob each do what that preset says.
+
+<p align="center">
+  <img src="docs/screens/top.png" alt="The menu, at PRESETS: Keys of your own" width="380">
+  <img src="docs/screens/preset.png" alt="The preset COPY. L: Ctrl+C, R: Ctrl+V" width="380">
+</p>
+
+It comes with COPY, WINDOWS and LINUX. The **BIOS Deck app** changes them, for Windows and Linux, from the [releases](https://github.com/notthepotato/THE-Bios-Deck/releases):
+
+1. Start the app. Windows may warn that it doesn't know it, because it isn't signed: **More info > Run anyway**. On Linux: `chmod +x bios-deck-app-linux && ./bios-deck-app-linux`
+2. On the Deck, hold the knob, turn to **EDIT** and press.
+3. Change what you like and click **Save to the Deck**. Its display says **SAVED**.
+4. Press the knob. It's a keyboard again.
+
+An action can be keys (`Ctrl+Shift+Esc`), a text (`"hello"`), or several steps (`Win+R Wait "notepad" Enter`). Texts are typed as on a US keyboard. You can have 16 presets, and 8 PCs of your own with their BIOS and boot menu keys.
+
+Without the app: in EDIT, the Deck is a small USB drive. The presets are in `PRESETS.TXT` on it, which any text editor can change.
 
 ## Hardware
 
@@ -127,7 +148,11 @@ Not there, or your PC wants another key? Add a line to [`firmware/src/brands.c`]
 | TP1–TP4 | Keystone 5003 test point | 4 | Optional |
 | — | Knob + 2 MX keycaps | — | |
 
-## Flashing the firmware
+## Installing the firmware
+
+**With the app:** hold **both keys** while you plug the Deck in (on a new board: the RP2040-Zero's **BOOT** button), and click **Install**. It gets the newest version from GitHub. Later, EDIT on the Deck is enough. Your presets stay.
+
+**Without it:**
 
 1. Hold the **BOOT** button on the RP2040-Zero while plugging it into your computer. (Later, just hold **both keys** while plugging in.)
 2. It shows up as a USB drive called `RPI-RP2`.
@@ -139,6 +164,8 @@ Building it yourself, and how it's tested: [`firmware/README.md`](firmware/READM
 
 ```
 ├── firmware/              The firmware, its tests, and a ready-made .uf2
+├── app/                   The app for Windows and Linux
+├── demo/                  The Deck in a web page
 ├── BIOS-DECK-LITE/        Lite board files
 ├── Schematic/
 │   └── BIOS Deck Lite.pdf   Full schematic
@@ -152,4 +179,4 @@ Designed by **notthepotato**.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). This covers the board files, schematics, layer views, renders and the firmware. The ready-made `.uf2` also contains the [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD 3-clause) and [TinyUSB](https://github.com/hathach/tinyusb) (MIT). The font is public domain.
+MIT, see [LICENSE](LICENSE). This covers the board files, schematics, layer views, renders, the firmware and the app. The ready-made `.uf2` also contains the [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD 3-clause) and [TinyUSB](https://github.com/hathach/tinyusb) (MIT). The font is public domain.

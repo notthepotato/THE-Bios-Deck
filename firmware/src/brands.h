@@ -14,5 +14,10 @@ typedef struct {
 extern const brand_t brands[];
 extern const int brand_count;
 
+// With your own PCs after them
+void brands_add(const brand_t *own, int count);
+int brand_total(void);
+const brand_t *brand_at(int i);
+
 // "DEL", "F2", "ESC"...
 const char *key_name(uint8_t key);

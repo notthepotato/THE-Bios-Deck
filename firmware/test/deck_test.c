@@ -1,4 +1,4 @@
-// Tests of the Deck's logic. cc -Isrc test/deck_test.c src/deck.c src/brands.c -o /tmp/deck_test && /tmp/deck_test
+// Tests of the Deck's logic. cc -Isrc test/deck_test.c src/deck.c src/brands.c src/presets.c -o /tmp/deck_test && /tmp/deck_test
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +185,89 @@ int main(void) {
             CHECK(!b->menu[k] || strcmp(key_name(b->menu[k]), "?"), "%s: menu key %d has a name", b->name, k);
         }
     }
+    // --- the menu behind the knob, and presets
+    {
+        static presets_t own, other;
+        const char *why;
+        CHECK(presets_parse(&own, presets_default, strlen(presets_default), &why) == 0, "the default presets: %s", why);
+        CHECK(own.preset_count == 3 && !strcmp(own.presets[1].name, "WINDOWS"), "three of them");
+        action_t *a = &own.presets[1].on[PRESS_LEFT];
+        CHECK(a->count == 1 && a->steps[0].mods == 3 && a->steps[0].key == 0x29 && !strcmp(a->label, "Ctrl+Shift+Esc"), "Ctrl+Shift+Esc");
+
+        deck_t d = in_windows(6);
+        deck_use(&d, &own);
+        deck_hold(&d, PRESS_KNOB, now);
+        CHECK(d.state == DECK_TOP && d.top == TOP_BIOS, "holding the knob opens the menu");
+        CHECK(run(&d, 3000) == 0, "and types nothing");
+        deck_turn(&d, 1, now);
+        deck_press(&d, PRESS_KNOB, now);
+        CHECK(d.state == DECK_PRESETS && d.play < 0, "presets");
+        deck_turn(&d, -1, now);
+        CHECK(d.preset == 2, "the knob picks one, and goes around");
+        deck_press(&d, PRESS_RIGHT, now);
+        CHECK(d.play == PRESS_RIGHT, "the right key's action");
+        d.play = -1;
+        deck_press(&d, PRESS_KNOB, now);
+        CHECK(d.play < 0, "LINUX has nothing on the knob");
+        restart_pc(&d);
+        deck_host_is(&d, HOST_BIOS, now);
+        CHECK(run(&d, 5000) == 0 && d.state == DECK_PRESETS, "a restart is nothing to presets");
+        deck_hold(&d, PRESS_KNOB, now);
+        deck_turn(&d, 1, now);
+        deck_press(&d, PRESS_LEFT, now);
+        CHECK(d.state == DECK_EDIT && d.edit == EDIT_OPEN, "edit");
+        deck_usb_found(&d, now);   // as a drive, which no PC asks for a keyboard's descriptor
+        run(&d, 5000);
+        deck_edited(&d, 7, "unknown key", now);
+        CHECK(d.edit == EDIT_WRONG && d.edit_line == 7, "says what's wrong");
+        deck_hold(&d, PRESS_KNOB, now);
+        deck_turn(&d, 1, now);
+        deck_press(&d, PRESS_LEFT, now);
+        deck_press(&d, PRESS_LEFT, now);   // on to ready before the PC has found the keyboard again
+        CHECK(d.state == DECK_READY, "from edit to ready");
+        run(&d, 600);
+        deck_usb_found(&d, now);
+        run(&d, 20);
+        deck_host_is(&d, HOST_OS, now);
+        CHECK(run(&d, 8000) == 0 && d.state == DECK_READY, "leaving edit isn't a restart: nothing typed");
+        restart_pc(&d);
+        deck_host_is(&d, HOST_BIOS, now);
+        CHECK(run(&d, 3000) > 10, "a real restart is");
+
+        // --- a PC of your own
+        const char mine[] = "\xEF\xBB\xBF" "pc My PC\n BIOS f2 Enter\r\n boot\tF12\nPRESET a\n left \"Hi \\\"!\\\\\" wait alt+f4\nend\nrubbish";
+        CHECK(presets_parse(&other, mine, sizeof mine - 1, &why) == 0, "your own: %s", why);
+        a = &other.presets[0].on[PRESS_LEFT];
+        CHECK(a->count == 8 && a->steps[0].mods == 2 && a->steps[0].key == 11 && a->steps[2].key == 0x2C && a->steps[5].key == 0x31
+              && !a->steps[6].key && a->steps[7].mods == 4 && a->steps[7].key == 0x3D, "a text, a wait and Alt+F4 (%d)", a->count);
+        deck_use(&d, &other);
+        CHECK(d.preset == 0 && brand_total() == brand_count + 1, "one more PC");
+        deck_init(&d, brand_count, false, false, now);
+        CHECK(!strcmp(brand_at(d.brand)->name, "My PC") && deck_keys(&d)[1] == 0x28, "it's on the knob");
+        deck_use(&d, &own);
+        CHECK(d.brand == 0, "and gone again");
+
+        static const struct { const char *text; int line; } bad[] = {
+            {"", 1}, {"preset A\nleft A\n", 3}, {"preset A\nleft Ctrl+\nend", 2}, {"preset A\nleft Foo\nend", 2},
+            {"preset A\nleft \"a\nend", 2}, {"left A\nend", 1}, {"pc A\nbios F2\nend", 3}, {"pc A\nbios A\nboot F2\nend", 2},
+            {"preset 123456789\nend", 1}, {"pc A\nbios F2 F3 F4 F5\nboot F2\nend", 2}, {"preset A\nleft A\nleft B\nend", 3},
+            {"preset A\nleft C+A\nend", 2}, {"preset A\nleft F25\nend", 2}, {"preset A\nleft !\nend", 2}, {"preset\nend", 1}, {"pc A\nbios Home\n", 2}};
+        for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+            int line = presets_parse(&other, bad[i].text, strlen(bad[i].text), &why);
+            CHECK(line == bad[i].line && why && strlen(why) <= 16, "bad text %d: line %d, %s", (int)i, line, why ? why : "-");
+        }
+        // Rubbish must never do harm: run this test with -fsanitize=address,undefined
+        srand(1);
+        for (int i = 0; i < 20000; i++) {
+            char text[400];
+            size_t n = strlen(presets_default) < sizeof text ? strlen(presets_default) : sizeof text;
+            memcpy(text, presets_default, n);
+            for (int k = rand() % 12; k >= 0; k--) text[rand() % (int)n] = (char)(rand() % 4 ? " \"+\nABf1\\#"[rand() % 11] : rand());
+            presets_parse(&other, text, (size_t)rand() % (n + 1), &why);
+        }
+        checks++;
+    }
+
     deck_t d = start(99, false);
     CHECK(d.brand == 0, "a saved brand that's gone");
 

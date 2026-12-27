@@ -28,26 +28,83 @@ static void finish(deck_t *d, deck_end_t why, uint32_t now) {
 
 void deck_init(deck_t *d, int brand, bool boot_menu, bool ready, uint32_t now) {
     *d = (deck_t){.just_powered = true};
-    d->brand = brand >= 0 && brand < brand_count ? brand : 0;
+    d->play = -1;
+    d->brand = brand >= 0 && brand < brand_total() ? brand : 0;
     if (ready) get_ready(d, boot_menu, now);
     else go(d, DECK_MENU, now);
 }
 
+static int around(int i, int count) { return (i % count + count) % count; }
+
 void deck_turn(deck_t *d, int steps, uint32_t now) {
     if (d->state == DECK_READY || d->state == DECK_TAPPING) return;   // a bump mustn't change the brand now
-    d->brand = ((d->brand + steps) % brand_count + brand_count) % brand_count;
+    if (d->state == DECK_EDIT) return;
+    if (d->state == DECK_TOP) { d->top = (top_t)around(d->top + steps, TOP_COUNT); return; }
+    if (d->state == DECK_PRESETS) {
+        if (d->own && d->own->preset_count) d->preset = around(d->preset + steps, d->own->preset_count);
+        d->state_ms = now;
+        return;
+    }
+    d->brand = around(d->brand + steps, brand_total());
     go(d, DECK_MENU, now);
 }
 
-void deck_press(deck_t *d, bool boot_menu, uint32_t now) {
-    if (d->state == DECK_READY || d->state == DECK_TAPPING) go(d, DECK_MENU, now);
+static void type(deck_t *d, press_t what) {
+    if (d->own && d->preset < d->own->preset_count && d->own->presets[d->preset].on[what].count) d->play = what;
+}
+
+static void leave_edit(deck_t *d) {
+    d->host = HOST_NONE;
+    d->just_powered = true;   // the PC finds us again now, but it hasn't restarted
+}
+
+void deck_press(deck_t *d, press_t what, uint32_t now) {
+    bool boot_menu = what == PRESS_RIGHT;
+    if (d->state == DECK_TOP) {
+        d->edit = EDIT_OPEN;
+        go(d, d->top == TOP_BIOS ? DECK_MENU : d->top == TOP_PRESETS ? DECK_PRESETS : DECK_EDIT, now);
+    } else if (d->state == DECK_PRESETS) {
+        type(d, what);
+    } else if (d->state == DECK_EDIT) {
+        leave_edit(d);
+        go(d, DECK_PRESETS, now);
+    } else if (d->state == DECK_READY || d->state == DECK_TAPPING) go(d, DECK_MENU, now);
     else get_ready(d, boot_menu, now);
 }
 
-void deck_hold(deck_t *d, bool boot_menu, uint32_t now) {
-    get_ready(d, boot_menu, now);
+void deck_hold(deck_t *d, press_t what, uint32_t now) {
+    if (what == PRESS_KNOB) {
+        d->top = d->state == DECK_PRESETS ? TOP_PRESETS : d->state == DECK_EDIT ? TOP_EDIT : TOP_BIOS;
+        if (d->state == DECK_EDIT) leave_edit(d);
+        go(d, DECK_TOP, now);
+        return;
+    }
+    if (d->state == DECK_PRESETS) { type(d, what); return; }
+    if (d->state == DECK_TOP || d->state == DECK_EDIT) return;
+    get_ready(d, what == PRESS_RIGHT, now);
     d->saw_bios = true;   // whatever comes next is the operating system
     start_tapping(d, TAP_BIOS_MS, now);
+}
+
+void deck_use(deck_t *d, const presets_t *own) {
+    d->own = own;
+    d->play = -1;
+    brands_add(own->pcs, own->pc_count);
+    if (d->brand >= brand_total()) d->brand = 0;
+    if (d->preset >= own->preset_count) d->preset = 0;
+}
+
+void deck_show_preset(deck_t *d, int preset, uint32_t now) {
+    d->preset = d->own && preset < d->own->preset_count ? preset : 0;
+    go(d, DECK_PRESETS, now);
+}
+
+void deck_edited(deck_t *d, int wrong_line, const char *why, uint32_t now) {
+    if (d->state != DECK_EDIT) return;
+    d->edit = wrong_line ? EDIT_WRONG : EDIT_SAVED;
+    d->edit_line = wrong_line;
+    d->edit_why = why;
+    d->state_ms = now;
 }
 
 void deck_usb_found(deck_t *d, uint32_t now) {
@@ -100,5 +157,5 @@ uint8_t deck_tick(deck_t *d, uint32_t now) {
 }
 
 const uint8_t *deck_keys(const deck_t *d) {
-    return d->boot_menu ? brands[d->brand].menu : brands[d->brand].setup;
+    return d->boot_menu ? brand_at(d->brand)->menu : brand_at(d->brand)->setup;
 }

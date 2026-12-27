@@ -38,9 +38,16 @@ with sync_playwright() as p:
     page.select_option("#pc", label="HP")   # the Deck is still on Dell
     page.click("#knob")
     expect("the wrong brand", "say", "got past the BIOS", 12000)
-    page.locator("#knob").click(delay=900)
+    page.locator("#keyL").click(delay=900)
     expect("holding it", "screen", "Typed into the running system")
     page.click("#knob")
+    page.locator("#knob").click(delay=900)
+    expect("holding the knob", "say", "Turn the knob to what you want")
+    page.click("#right")
+    page.click("#knob")
+    expect("in the menu", "say", "Turn the knob to a preset")
+    page.click("#keyL")
+    expect("a preset", "screen", "The Deck pressed Ctrl+C")
     if page.evaluate("document.documentElement.scrollWidth") > 390:
         failed.append("it's wider than a phone")
     browser.close()

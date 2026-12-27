@@ -40,5 +40,31 @@ int main(void) {
     show("done", &d, 0, 100);
     d.end = END_OS_STARTED;
     show("missed", &d, 0, 100);
+
+    static presets_t own;
+    const char *why;
+    presets_parse(&own, presets_default, strlen(presets_default), &why);
+    deck_use(&d, &own);
+    d.state = DECK_TOP;
+    for (int i = 0; i < TOP_COUNT; i++) {
+        d.top = (top_t)i;
+        snprintf(name, sizeof name, "top-%d", i);
+        show(name, &d, 0, 100);
+    }
+    d.state = DECK_PRESETS;
+    for (d.preset = 0; d.preset < own.preset_count; d.preset++) {
+        for (int k = 0; k < 2; k++) {
+            snprintf(name, sizeof name, "preset-%d%s", d.preset, k ? "-knob" : "");
+            show(name, &d, 0, k * 2000 + 100);
+        }
+    }
+    d.state = DECK_EDIT;
+    show("edit", &d, 0, 100);
+    d.edit = EDIT_SAVED;
+    show("saved", &d, 0, 100);
+    d.edit = EDIT_WRONG;
+    d.edit_line = 7;
+    d.edit_why = "unknown key";
+    show("wrong", &d, 0, 100);
     return 0;
 }

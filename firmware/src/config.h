@@ -16,8 +16,13 @@
 #define PIN_LED           16   // the RP2040-Zero's own RGB LED
 
 #define HOLD_MS           700
+#define PLAY_MS           8        // between key down and up, in a preset
+#define WAIT_MS           500      // "Wait" in a preset
 #define DIM_AFTER_MS      60000    // the display lasts longer when it's not always bright
 #define OFF_AFTER_MS      600000
 
 #define VERSION_MAJOR     1
-#define VERSION_MINOR     1
+#define VERSION_MINOR     2
+#define VERSION_TEXT_(a, b) #a "." #b
+#define VERSION_TEXT__(a, b) VERSION_TEXT_(a, b)
+#define VERSION_TEXT      VERSION_TEXT__(VERSION_MAJOR, VERSION_MINOR)

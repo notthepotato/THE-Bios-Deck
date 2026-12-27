@@ -60,7 +60,7 @@ static void key_list(char *out, size_t size, const uint8_t *keys) {
 }
 
 void screen_draw(screen_t s, const deck_t *d, uint8_t key_down, uint32_t now) {
-    const brand_t *b = &brands[d->brand];
+    const brand_t *b = brand_at(d->brand);
     char keys[16], line[24];
     memset(s, 0, sizeof(screen_t));
     uint32_t t = (int32_t)(now - d->state_ms) > 0 ? now - d->state_ms : 0;
@@ -95,6 +95,49 @@ void screen_draw(screen_t s, const deck_t *d, uint8_t key_down, uint32_t now) {
             if (left > 0 && all > 0) box(s, 0, 27, (int)((int64_t)SCREEN_W * left / all), 4, true);
             break;
         }
+        case DECK_TOP: {
+            static const char *const names[] = {"BIOS", "PRESETS", "EDIT"};
+            static const char *const about[] = {"Get into a BIOS", "Keys of your own", "Change on a PC"};
+            big(s, 0, 0, names[d->top], true);
+            small(s, 0, 16, about[d->top]);
+            for (int i = 0; i < TOP_COUNT; i++) box(s, i * 44, 28, 40, (int)d->top == i ? 4 : 1, true);
+            break;
+        }
+        case DECK_PRESETS: {
+            if (!d->own || !d->own->preset_count) {
+                big(s, 0, 0, "EMPTY", true);
+                small(s, 0, 16, "No presets yet.");
+                small(s, 0, 24, "Hold the knob");
+                break;
+            }
+            const preset_t *p = &d->own->presets[d->preset];
+            big(s, 0, 0, p->name, true);
+            static const char letter[] = "LRK";   // left, right, knob: two at a time, by turns
+            int first = p->on[PRESS_KNOB].count && t / 2000 % 2;
+            for (int i = 0; i < 2; i++) {
+                const action_t *a = &p->on[first + i];
+                snprintf(line, sizeof line, "%c %.14s", letter[first + i], a->count ? a->label : "-");
+                small(s, 0, 16 + 8 * i, line);
+            }
+            break;
+        }
+        case DECK_EDIT:
+            if (d->edit == EDIT_WRONG) {
+                snprintf(line, sizeof line, "Line %d", d->edit_line);
+                big(s, 0, 0, line, true);
+                small(s, 0, 16, d->edit_why);
+                small(s, 0, 24, "Nothing changed");
+            } else if (d->edit == EDIT_SAVED) {
+                big(s, 0, 0, "SAVED", true);
+                snprintf(line, sizeof line, "%d presets, %d PC", d->own ? d->own->preset_count : 0, d->own ? d->own->pc_count : 0);
+                small(s, 0, 16, line);
+                small(s, 0, 24, "Press when done");
+            } else {
+                big(s, 0, 0, "EDIT", true);
+                small(s, 0, 16, "Open the app");
+                small(s, 0, 24, "Press when done");
+            }
+            break;
         case DECK_DONE:
             if (d->end == END_TIME) {
                 big(s, 32, 0, "DONE", true);

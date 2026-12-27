@@ -99,7 +99,7 @@ export class Board {
     this.mcu.loadBootrom(ROM);
     this.mcu.logger = { debug() {}, info() {}, warn() {}, error(...a) { console.error(...a); } };
     this.loadElf(elf);
-    if (flash) this.mcu.flash.set(flash, 0x1fe000);
+    if (flash) this.mcu.flash.set(flash, 0x1fc000);
     this.mcu.core.PC = FLASH;
     this.pin = (n) => this.mcu.gpio[n];
 
@@ -188,7 +188,7 @@ export class Board {
     };
   }
   get ms() { return this.clock.nanos / 1e6; }
-  savedFlash() { return this.mcu.flash.slice(0x1fe000, 0x200000); }
+  savedFlash() { return this.mcu.flash.slice(0x1fc000, 0x200000); }
 
   run(ms) {
     const end = this.clock.nanos + ms * 1e6, { core } = this.mcu, { clock } = this;
@@ -249,6 +249,15 @@ class Pc {
     this.usb.onUSBEnabled = () => { this.device_ready = true; };
     this.usb.onResetReceived = () => { this.resets++; };
     this.usb.onEndpointWrite = (ep, data) => {
+      if (ep === 1 && this.isDrive) {
+        // The chip has two buffers for this. When both are filled at once, the emulator sends the second first
+        const { clock } = board, both = this.bulkAt === clock.nanos;
+        if (both) this.bulk.splice(this.bulk.length - this.bulkLast, 0, ...data);
+        else this.bulk.push(...data);
+        this.bulkAt = both ? -1 : clock.nanos;
+        this.bulkLast = data.length;
+        return;
+      }
       if (ep === 1) { this.reports.push({ ms: board.ms, data: [...data] }); return; }
       const t = this.transfer;
       if (!t) return;
@@ -257,6 +266,7 @@ class Pc {
       if (t.out) t.done = true;
     };
     this.usb.onEndpointRead = (ep) => {
+      if (ep === 1) this.listens = true;
       if (ep !== 0) return;
       const t = this.transfer;
       this.usb.endpointReadDone(0, new Uint8Array(t && t.out ? t.out : []));
@@ -282,6 +292,7 @@ class Pc {
   // Finds the Deck like a BIOS ('bios'), a BIOS that never says how it wants its keys ('quiet bios'), one
   // that reads the full descriptor ('odd bios') or Windows ('windows')
   find(as) {
+    this.isDrive = false;
     this.reset();
     this.device = this.control(IN, 6, 0x100, 0, as === 'windows' ? 64 : 8);
     if (as !== 'quiet bios') this.reset();
@@ -306,6 +317,63 @@ class Pc {
       this.report = this.control(IN | 1, 6, 0x2200, 0, 255);
       this.control(CLASS, 9, 0x200, 0, 1, [1]);  // Num Lock on
     }
+  }
+  // ---- the Deck as a drive
+  findDrive() {
+    this.isDrive = true;
+    this.listens = false;
+    this.bulk = [];
+    this.reset();
+    this.control(0, 5, 7, 0, 0);
+    this.device = this.control(IN, 6, 0x100, 0, 18);
+    const head = this.control(IN, 6, 0x200, 0, 9);
+    this.config = this.control(IN, 6, 0x200, 0, head[2]);
+    this.control(0, 9, 1, 0, 0);
+    this.scsi([0]);                                // are you ready?
+    const c = this.scsi([0x25], 8).data;           // how big?
+    this.sectors = (c[0] << 24 | c[1] << 16 | c[2] << 8 | c[3]) + 1;
+  }
+  until(ok, what) {
+    for (let i = 0; i < 4000 && !ok(); i++) this.board.run(0.05);
+    if (!ok()) throw new Error(`the drive doesn't ${what}`);
+  }
+  send(data) {
+    for (let i = 0; i < data.length; i += 64) {
+      this.until(() => this.listens, 'listen');
+      this.listens = false;
+      this.usb.endpointReadDone(1, new Uint8Array(data.slice(i, i + 64)));
+    }
+  }
+  scsi(command, want = 0, out = null) {
+    const n = out ? out.length : want, cmd = [...command, ...Array(16).fill(0)].slice(0, 16);
+    this.bulk = [];
+    this.send([0x55, 0x53, 0x42, 0x43, 1, 2, 3, 4, n & 255, n >> 8 & 255, n >> 16, 0, out ? 0 : 0x80, 0, 10, ...cmd]);
+    if (out) this.send(out);
+    this.until(() => this.bulk.length >= want + 13, `answer command 0x${command[0].toString(16)}`);
+    const end = this.bulk.slice(want);
+    if (end[0] !== 0x55 || end[3] !== 0x53) throw new Error(`a strange end: ${end}`);
+    return { data: this.bulk.slice(0, want), ok: end[12] === 0 };
+  }
+  readDrive() {
+    const out = [];
+    for (let i = 0; i < this.sectors; i += 8) out.push(...this.scsi([0x28, 0, 0, 0, i >> 8, i & 255, 0, 0, 8], 4096).data);
+    return Uint8Array.from(out);
+  }
+  // Writes the sectors that differ
+  writeDrive(before, after) {
+    for (let i = 0; i < this.sectors; i++) {
+      const now = after.slice(i * 512, i * 512 + 512);
+      if (now.every((v, k) => v === before[i * 512 + k])) continue;
+      if (!this.scsi([0x2a, 0, 0, 0, i >> 8, i & 255, 0, 0, 1], 0, [...now]).ok) throw new Error('the drive refuses a sector');
+    }
+  }
+  // What a preset types: [[modifiers, key]]
+  chords() {
+    const out = this.reports.filter((r) => r.data[0] || r.data[2]).map((r) => [r.data[0], r.data[2]]);
+    const last = this.reports.at(-1);
+    this.stuck = last && (last.data[0] || last.data[2]);
+    this.reports = [];
+    return out;
   }
   // What was typed since the last time: [{key, ms, held}]
   typed() {

@@ -29,7 +29,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     exe = "/tmp/bios-deck-render"
     subprocess.check_call(["cc", "-std=c11", "-I" + SRC, os.path.join(HERE, "render.c")] +
-                          [os.path.join(SRC, f) for f in ("deck.c", "brands.c", "screen.c")] + ["-o", exe])
+                          [os.path.join(SRC, f) for f in ("deck.c", "brands.c", "presets.c", "screen.c")] + ["-o", exe])
     lines = subprocess.check_output([exe], text=True).splitlines()
     for i in range(0, len(lines), 33):
         picture(lines[i + 1:i + 33]).save(os.path.join(out, lines[i] + ".png"))

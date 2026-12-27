@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
 add_executable(bios-deck src/main.c src/deck.c src/brands.c src/screen.c src/display.c src/inputs.c src/store.c
+    src/presets.c src/presets_store.c src/drive.c
     src/usb_descriptors.c)
 pico_generate_pio_header(bios-deck ${CMAKE_CURRENT_LIST_DIR}/src/led.pio)
 target_include_directories(bios-deck PRIVATE src)

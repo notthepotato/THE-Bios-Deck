@@ -6,6 +6,7 @@
 #include "config.h"
 #include "deck.h"
 #include "display.h"
+#include "drive.h"
 #include "hardware/clocks.h"
 #include "hardware/pio.h"
 #include "hardware/sync.h"
@@ -13,6 +14,7 @@
 #include "led.pio.h"
 #include "pico/bootrom.h"
 #include "pico/stdlib.h"
+#include "presets_store.h"
 #include "screen.h"
 #include "store.h"
 #include "tusb.h"
@@ -38,6 +40,41 @@ uint16_t tud_hid_get_report_cb(uint8_t i, uint8_t id, hid_report_type_t type, ui
 }
 void tud_hid_set_report_cb(uint8_t i, uint8_t id, hid_report_type_t type, uint8_t const *buf, uint16_t len) {
     (void)i, (void)id, (void)type, (void)buf, (void)len;   // Caps Lock lights and so on
+}
+
+// Types an action of a preset: each key down and up, as fast as the PC takes them
+static const action_t *playing;
+
+static void play(uint32_t now) {
+    static const action_t *was;
+    static int step;
+    static bool down;
+    static uint32_t since_ms;
+    if (deck.play >= 0) {
+        if (!playing) playing = &deck.own->presets[deck.preset].on[deck.play];
+        deck.play = -1;   // pressed again while it types: once is enough
+    }
+    if (playing != was) {
+        was = playing;
+        step = 0;
+        down = false;
+        since_ms = now - WAIT_MS;
+    }
+    if (!playing) return;
+    if (!tud_mounted() || tud_suspended()) { playing = was = NULL; return; }
+    if (!tud_hid_ready() || now - since_ms < PLAY_MS) return;
+    const step_t *s = &playing->steps[step];
+    if (!down && !s->mods && !s->key) {
+        if (now - since_ms < WAIT_MS) return;
+        step++;
+    } else {
+        uint8_t keys[6] = {down ? 0 : s->key};
+        if (!tud_hid_keyboard_report(0, down ? 0 : s->mods, keys)) return;
+        if (down) step++;
+        down = !down;
+    }
+    since_ms = now;
+    if (step == playing->count && !down) playing = was = NULL;
 }
 
 static void send_key(uint8_t key) {
@@ -87,9 +124,9 @@ static bool inputs_handle(uint32_t now) {
     bool touched = in.steps != 0;
     if (in.steps) deck_turn(&deck, KNOB_REVERSED ? -in.steps : in.steps, now);
     for (int i = 0; i < IN_COUNT; i++) {
-        bool boot_menu = i == IN_RIGHT;
-        if (in.key[i].pressed) deck_press(&deck, boot_menu, now);
-        if (in.key[i].hold) deck_hold(&deck, boot_menu, now);
+        press_t what = i == IN_RIGHT ? PRESS_RIGHT : i == IN_LEFT ? PRESS_LEFT : PRESS_KNOB;
+        if (in.key[i].pressed) deck_press(&deck, what, now);
+        if (in.key[i].hold) deck_hold(&deck, what, now);
         touched |= in.key[i].pressed || in.key[i].hold || in.key[i].down;
     }
     return touched;
@@ -123,6 +160,8 @@ static void led_show(uint8_t key, uint32_t now) {
     } else if (deck.state == DECK_READY) {
         int t = (int)(now % 2400);                                // breathes: waiting for the restart
         level = 2 + (t < 1200 ? t : 2400 - t) / 40;
+    } else if (playing) {
+        level = 40;
     } else if (!display_found()) {
         level = now % 2000 < 80 || (now % 2000 > 200 && now % 2000 < 280) ? 40 : 0;   // no display
     }
@@ -135,16 +174,19 @@ static void led_show(uint8_t key, uint32_t now) {
 // ------------------------------------------------------------------ all together
 
 static void remember(uint32_t now) {
-    static saved_t last = {0xFF, false, false};
+    static saved_t last = {.brand = 0xFF};
     static uint32_t changed_ms;
     // Tapping counts as ready: some PCs cut the USB power again on the way to the BIOS.
-    saved_t s = {(uint8_t)deck.brand, deck.boot_menu, deck.state == DECK_READY || deck.state == DECK_TAPPING};
+    saved_t s = {(uint8_t)deck.brand, deck.boot_menu, deck.state == DECK_READY || deck.state == DECK_TAPPING,
+        last.presets, (uint8_t)deck.preset};
+    if (deck.state == DECK_PRESETS) s.presets = true;
+    if (deck.state <= DECK_DONE) s.presets = false;     // the other two leave it as it was
     if (last.brand == 0xFF) last = s;
     if (s.ready != last.ready || s.boot_menu != last.boot_menu) {
         store_save(s);                        // at once: the PC may restart any moment
         last = s;
         changed_ms = now;
-    } else if (s.brand != last.brand) {       // once the knob has come to rest
+    } else if (s.brand != last.brand || s.presets != last.presets || s.preset != last.preset) {   // once the knob has come to rest
         last = s;
         changed_ms = now;
     } else if (now - changed_ms > 3000) {
@@ -152,9 +194,82 @@ static void remember(uint32_t now) {
     }
 }
 
+// ------------------------------------------------------------------ presets
+
+static presets_t own, fresh;
+
+static bool take(const char *text, size_t length, const char **why, int *line) {
+    if ((*line = presets_parse(&fresh, text, length, why))) return false;
+    playing = NULL;
+    own = fresh;
+    for (int i = 0; i < own.pc_count; i++) own.pcs[i].name = own.pc_names[i];   // they pointed into `fresh`
+    deck_use(&deck, &own);
+    return true;
+}
+
+static const char *presets_text(size_t *length) {
+    const char *text = presets_store_load(length);
+    if (text) return text;
+    *length = strlen(presets_default);
+    return presets_default;
+}
+
+static void presets_start(void) {
+    const char *why;
+    size_t length;
+    int line;
+    const char *text = presets_text(&length);
+    if (!take(text, length, &why, &line)) take(presets_default, strlen(presets_default), &why, &line);
+}
+
+// The Deck is a keyboard, or a drive while editing. A PC sees one unplugged and the other plugged in.
+bool usb_is_drive;
+
+static void editing(uint32_t now) {
+    static uint32_t since_ms;
+    static bool gone;
+    bool want = deck.state == DECK_EDIT;
+    if (want != usb_is_drive && !gone) {
+        tud_disconnect();
+        gone = true;
+        since_ms = now;
+    }
+    if (gone && now - since_ms >= 500) {   // long enough for any PC to notice
+        gone = false;
+        usb_is_drive = want;
+        if (want) {
+            size_t length;
+            const char *text = presets_text(&length);
+            drive_fill(text, length, "BIOS Deck " VERSION_TEXT "\r\n");
+        }
+        tud_connect();
+    }
+    if (!want || gone) return;
+    const char *text, *why;
+    size_t length;
+    int line;
+    switch (drive_look(now, &text, &length)) {
+        case DRIVE_NOTHING: break;
+        case DRIVE_UPDATE: reset_usb_boot(0, 0); break;
+        case DRIVE_TEXT:
+            if (take(text, length, &why, &line)) presets_store_save(text, length);
+            deck_edited(&deck, line, why, now);
+            return;
+    }
+    if (drive_ejected() && deck.edit != EDIT_WRONG) deck_press(&deck, PRESS_KNOB, now);
+}
+
+// Lets the app see which version a .uf2 is
+__attribute__((used)) static const char version_mark[] = "BIOSDECK-FIRMWARE " VERSION_TEXT;
+
 int main(void) {
+    __asm volatile("" : : "r"(version_mark));   // or the linker drops it
     saved_t saved = store_load();
+    presets_start();       // before deck_init: the brand may be one of your own
     deck_init(&deck, saved.brand, saved.boot_menu, saved.ready, now_ms());
+    deck_use(&deck, &own);
+    deck.preset = saved.preset < own.preset_count ? saved.preset : 0;
+    if (saved.presets && !saved.ready) deck_show_preset(&deck, saved.preset, now_ms());
     tusb_init();   // first of all: a BIOS doesn't wait
     inputs_start();
     led_start();
@@ -168,13 +283,17 @@ int main(void) {
         uint32_t now = now_ms();
         if (inputs_handle(now)) touched_ms = now;
         uint8_t key = deck_tick(&deck, now);
-        send_key(key);
+        if (!usb_is_drive) {
+            play(now);
+            if (!playing) send_key(key);
+        }
         led_show(key, now);
         remember(now);
+        editing(now);
 
         now = now_ms();
         if (display_found()) {
-            if (deck.state != DECK_MENU) touched_ms = now;
+            if (deck.state != DECK_MENU && deck.state != DECK_PRESETS) touched_ms = now;
             uint32_t idle = now - touched_ms;
             display_brightness(idle > OFF_AFTER_MS ? 0 : idle > DIM_AFTER_MS ? 1 : 2);
             if (now - drawn_ms >= 30) {

@@ -1,7 +1,7 @@
 name: Firmware
 
 # Every push: tests the Deck's logic, builds the firmware, and runs it in an emulated RP2040.
-# The .uf2 is under the run's "Artifacts".
+# The .uf2 and the app are under the run's "Artifacts". A tag like v1.2 also puts them in a release.
 on:
   push:
   pull_request:
@@ -22,8 +22,8 @@ jobs:
         with:
           node-version: 22
       - name: The Deck's logic
-        run: cc -std=c11 -Wall -Wextra -Werror -Isrc test/deck_test.c src/deck.c src/brands.c -o /tmp/deck_test && /tmp/deck_test
-      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build > /dev/null
+        run: cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc test/deck_test.c src/deck.c src/brands.c src/presets.c -o /tmp/deck_test && /tmp/deck_test
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build mtools dosfstools > /dev/null
       - name: Pico SDK
         run: |
           git clone -q --depth 1 -b 2.2.0 https://github.com/raspberrypi/pico-sdk /tmp/pico-sdk
@@ -49,3 +49,78 @@ jobs:
       - run: pip install -q ziglang playwright && playwright install chromium --with-deps > /dev/null
       - name: Build the demo page and use it in a browser
         run: python demo/build.py && python demo/test.py
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-24.04, file: bios-deck-app-linux, flags: "-s -w" }
+          - { on: windows-latest, file: BIOS-Deck-App.exe, flags: "-s -w -H windowsgui" }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: cd app && go vet ./... && go test ./... && go build -trimpath -ldflags "${{ matrix.flags }}" -o "../${{ matrix.file }}" .
+      - run: pip install -q playwright && playwright install chromium --with-deps > /dev/null
+      - name: Use it in a browser
+        run: python app/app_test.py "${{ matrix.file }}" pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.on }}
+          path: pictures
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [firmware, demo, app]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*[Aa]pp*"
+          path: files
+          merge-multiple: true
+      - name: The tag matches the firmware version
+        run: |
+          version=$(sed -n 's/#define VERSION_M[A-Z]* *\([0-9]*\)$/\1/p' firmware/src/config.h | paste -sd.)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, but config.h says $version"; exit 1; }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp firmware/prebuilt/bios-deck.uf2 files/   # the one the app installs, too
+          cd files && ls -l bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe
+          cat > ../notes.md <<EOF
+          **BIOS-Deck-App.exe** (Windows) and **bios-deck-app-linux** edit the Deck's presets and install the newest firmware. Windows may warn that it doesn't know the program, because it isn't signed: **More info > Run anyway**.
+
+          **bios-deck.uf2** is the firmware on its own: [how to install it](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#installing-the-firmware).
+
+          This is a pre-release: it's tested in an emulator, but not yet on a real board.
+          EOF
+          # The release exists already if it was made on the website: then it only gets the files.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe --prerelease \
+              --title "BIOS Deck $GITHUB_REF_NAME" --notes-file ../notes.md
+          fi

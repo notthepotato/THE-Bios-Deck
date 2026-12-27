@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIOS Deck</title>
+<style>
+:root { color-scheme: light dark; --back: #f4f5f7; --card: #fff; --line: #d3d8de; --text: #151b22; --dim: #5b6673; --main: #1d5fd1; --on: #fff; --good: #17703a; --bad: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --back: #0e1115; --card: #181d23; --line: #343c46; --text: #e7ebef; --dim: #9aa6b2; --main: #6ea3ff; --on: #0b1220; --good: #6fd394; --bad: #ff9d92; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--back); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 20px 18px 90px; }
+h1 { font-size: 1.45rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 28px 0 4px; }
+p { margin: 0 0 12px; color: var(--dim); max-width: 72ch; }
+[hidden] { display: none !important; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+#deck { margin-top: 14px; }
+#deck b { display: block; font-size: 1.02rem; }
+#deck ol { margin: 6px 0 0; padding-left: 22px; color: var(--dim); }
+.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 12px; }
+.row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 8px; }
+.top { display: flex; gap: 8px; }
+.top input { font-weight: 600; }
+input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; width: 100%; min-width: 0; }
+input.keys { font-family: ui-monospace, Consolas, monospace; font-size: .92em; }
+input[aria-invalid=true] { border-color: var(--bad); }
+.why { color: var(--bad); font-size: .87rem; grid-column: 2 / -1; }
+button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+button:hover:enabled { border-color: var(--dim); }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--main); border-color: var(--main); color: var(--on); font-weight: 600; }
+button.on { border-color: var(--main); color: var(--main); }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
+.add { margin-top: 12px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+.bar div { max-width: 960px; margin: 0 auto; padding: 11px 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#said { flex: 1; min-width: 200px; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+code { font-family: ui-monospace, Consolas, monospace; color: var(--text); }
+#install { margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BIOS Deck</h1>
+  <section class="card" id="deck" aria-live="polite"></section>
+
+  <h2>Presets</h2>
+  <p>On the Deck, hold the knob and pick PRESETS. Turn the knob to a preset, and its keys do what you set here.
+     Click <b>Record</b> and press the keys, or write them: <code>Ctrl+Shift+Esc</code>. Text goes in quotes, and one action can have several steps: <code>Win+R Wait "notepad" Enter</code>. Text is typed as on a US keyboard.</p>
+  <div class="list" id="presets"></div>
+  <button class="add" id="addPreset">Add a preset</button>
+
+  <h2>Your own PCs</h2>
+  <p>For a PC whose keys the Deck doesn't know. It comes after the other brands on the knob. Up to three keys, tapped in turn: <code>Esc</code>, <code>F1</code> to <code>F12</code>, <code>Del</code>, <code>Enter</code>, <code>Tab</code> or <code>Ins</code>.</p>
+  <div class="list" id="pcs"></div>
+  <button class="add" id="addPC">Add a PC</button>
+
+  <h2>Firmware</h2>
+  <div class="card">
+    <p id="version">Looking for the newest version...</p>
+    <button id="install" disabled>Install</button>
+    <p id="installed" aria-live="polite" style="margin: 8px 0 0"></p>
+  </div>
+</main>
+<div class="bar"><div>
+  <span id="said" aria-live="polite"></span>
+  <button id="open">Open a file</button>
+  <button id="keep">Save to a file</button>
+  <button id="save" class="main" disabled>Save to the Deck</button>
+  <input type="file" id="file" accept=".txt" hidden>
+</div></div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const token = new URLSearchParams(location.search).get('t');
+let deck = { kind: 'none' }, data = { presets: [], pcs: [] }, problems = {}, loadedFrom = '', changed = false, newest = null;
+
+async function ask(what, send) {
+  let r;
+  try {
+    r = await fetch(`/${what}?t=${token}`, send === undefined ? {} : { method: 'POST', body: JSON.stringify(send) });
+  } catch { throw new Error('The app has stopped. Close this page and start it again.'); }
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error);
+  return out;
+}
+function say(text, how = '', where = 'said') {
+  $(where).textContent = text && text[0].toUpperCase() + text.slice(1);
+  $(where).className = how;
+}
+function make(tag, props = {}, ...inside) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...inside);
+  return e;
+}
+
+/* ---- the keys, as the Deck calls them ---- */
+const CODES = { Enter: 'Enter', NumpadEnter: 'Enter', Escape: 'Esc', Backspace: 'Backspace', Tab: 'Tab', Space: 'Space', CapsLock: 'CapsLock',
+  PrintScreen: 'PrtSc', ScrollLock: 'ScrLk', Pause: 'Pause', Insert: 'Ins', Home: 'Home', PageUp: 'PgUp', Delete: 'Del', End: 'End', PageDown: 'PgDn',
+  ArrowRight: 'Right', ArrowLeft: 'Left', ArrowDown: 'Down', ArrowUp: 'Up', ContextMenu: 'Menu', Minus: '-', Equal: '=', BracketLeft: '[',
+  BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/' };
+function keyName(code) {
+  const m = /^(?:Key([A-Z])|Digit([0-9])|(F(?:[1-9]|1[0-9]|2[0-4])))$/.exec(code);
+  return m ? m[1] || m[2] || m[3] : CODES[code];
+}
+
+let recording = null;
+function stopRecording() {
+  if (!recording) return;
+  recording.button.textContent = 'Record';
+  recording.button.classList.remove('on');
+  recording = null;
+}
+/* A modifier on its own counts once it's let go, so that Win alone can be recorded too */
+const MODS = { Control: 'Ctrl', Shift: 'Shift', Alt: 'Alt', Meta: 'Win', AltGraph: 'AltGr' };
+addEventListener('keydown', (e) => {
+  if (!recording) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  if (MODS[e.key]) { recording.mods.add(MODS[e.key]); return; }
+  const name = keyName(e.code);
+  if (!name) return;
+  const mods = new Set(recording.mods);
+  if (e.ctrlKey) mods.add('Ctrl');
+  if (e.shiftKey) mods.add('Shift');
+  if (e.altKey) mods.add('Alt');
+  if (e.metaKey) mods.add('Win');
+  recorded([...mods, name]);
+}, true);
+addEventListener('keyup', (e) => {
+  if (!recording || !MODS[e.key] || !recording.mods.size) return;
+  e.preventDefault();
+  recorded([...recording.mods]);
+}, true);
+addEventListener('blur', stopRecording);
+function recorded(parts) {
+  const order = ['Ctrl', 'Shift', 'Alt', 'AltGr', 'Win'], rank = (p) => (order.includes(p) ? order.indexOf(p) : 9);
+  const { input } = recording;
+  stopRecording();
+  input.value = parts.sort((a, b) => rank(a) - rank(b)).join('+');
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+}
+
+/* ---- the lists ---- */
+function field(item, name, where, label, hint, extra) {
+  const input = make('input', { className: name === 'name' ? '' : 'keys', value: item[name], placeholder: hint, spellcheck: false, autocomplete: 'off', maxLength: name === 'name' ? 8 : 140 });
+  input.setAttribute('aria-label', label);
+  input.dataset.at = where + name;
+  input.oninput = () => { item[name] = input.value; edited(); };
+  const parts = [input];
+  if (extra) {
+    const button = make('button', { textContent: 'Record', type: 'button' });
+    button.setAttribute('aria-label', `Record: ${label}`);
+    button.onclick = () => {
+      const again = recording && recording.button === button;
+      stopRecording();
+      if (again) return;
+      recording = { button, input, mods: new Set() };
+      button.textContent = 'Press keys...';
+      button.classList.add('on');
+    };
+    parts.push(button);
+  }
+  return parts;
+}
+function card(list, i, kind, title, rows, record) {
+  const item = list[i], where = `${kind}.${i}.`;
+  const remove = make('button', { textContent: 'Remove', type: 'button' });
+  remove.onclick = () => { list.splice(i, 1); draw(); edited(); };
+  const out = make('div', { className: 'card' }, make('div', { className: 'top' }, ...field(item, 'name', where, title, 'Name'), remove));
+  out.append(make('div', { className: 'why', hidden: true }));
+  for (const [name, label, hint] of rows) {
+    out.append(make('div', { className: 'row' }, make('span', { textContent: label }), ...field(item, name, where, label, hint, record), make('div', { className: 'why', hidden: true })));
+  }
+  return out;
+}
+function draw() {
+  stopRecording();
+  $('presets').replaceChildren(...data.presets.map((_, i) => card(data.presets, i, 'preset', "The preset's name",
+    [['left', 'Left key', 'nothing'], ['right', 'Right key', 'nothing'], ['knob', 'Knob', 'nothing']], true)));
+  $('pcs').replaceChildren(...data.pcs.map((_, i) => card(data.pcs, i, 'pc', "The PC's name", [['bios', 'BIOS', 'F2'], ['boot', 'Boot menu', 'F12']], false)));
+  $('addPreset').disabled = data.presets.length >= 16;
+  $('addPC').disabled = data.pcs.length >= 8;
+}
+const WORDS = { 'unknown key': "The Deck doesn't know that key", 'missing quote': 'A quote is missing at the end', "can't type that": "The Deck can't type one of these characters",
+  'too many keys': 'Too many keys', '3 keys at most': 'Three keys at most', 'no key': 'Needs a key', 'no name': 'Needs a name', 'odd letter': "The display can't show one of these characters" };
+let checking = 0;
+async function check() {
+  const n = ++checking;
+  let found;
+  try { found = await ask('check', data); } catch (e) { say(e.message, 'bad'); return false; }
+  if (n !== checking) return false;
+  problems = found;
+  for (const input of document.querySelectorAll('[data-at]')) {
+    const why = problems[input.dataset.at], name = input.dataset.at.endsWith('.name');
+    input.setAttribute('aria-invalid', !!why);
+    const note = name ? input.closest('.card').querySelector('.why') : input.parentElement.querySelector('.why');
+    note.hidden = !why;
+    note.textContent = why ? WORDS[why] || why : '';
+  }
+  buttons();
+  return !Object.keys(problems).length;
+}
+let later = 0;
+function edited() {
+  changed = true;
+  say(deck.kind === 'edit' ? 'Not on the Deck yet.' : '');
+  clearTimeout(later);
+  later = setTimeout(check, 250);
+}
+function buttons() {
+  const bad = Object.keys(problems).length > 0;
+  $('save').disabled = bad || deck.kind !== 'edit' || !!deck.busy;
+  $('keep').disabled = bad;
+  $('install').disabled = !newest || deck.kind === 'none' || !!deck.busy;
+}
+function use(p) { data = p; problems = {}; draw(); check(); }
+
+$('addPreset').onclick = () => { data.presets.push({ name: '', left: '', right: '', knob: '' }); draw(); edited(); $('presets').lastChild.querySelector('input').focus(); };
+$('addPC').onclick = () => { data.pcs.push({ name: '', bios: '', boot: '' }); draw(); edited(); $('pcs').lastChild.querySelector('input').focus(); };
+
+/* ---- the Deck ---- */
+const HOW = {
+  none: ['Connect the Deck', ['Plug the Deck into this computer.', 'Hold its knob for a second, turn to EDIT, and press.'],
+    "No EDIT there? Its firmware is older than 1.2. Unplug it and plug it in again while you hold both of its keys. Then click Install below. (A new board without firmware: hold its BOOT button instead.)"],
+  boot: ['The Deck is ready for new firmware', [], 'Click Install below. To leave it as it is, unplug it and plug it in again.'],
+};
+function showDeck() {
+  const how = HOW[deck.kind];
+  $('deck').replaceChildren();
+  if (how) {
+    $('deck').append(make('b', { textContent: how[0] }));
+    if (how[1].length) $('deck').append(make('ol', {}, ...how[1].map((t) => make('li', { textContent: t }))));
+    $('deck').append(make('p', { textContent: how[2], style: 'margin: 8px 0 0' }));
+  } else {
+    $('deck').append(make('b', { textContent: 'The Deck is connected' }), make('p', { textContent: `Firmware ${deck.version}. When you're done, press its knob, and it's a keyboard again.`, style: 'margin: 4px 0 0' }));
+  }
+  if (newest) {
+    const same = deck.kind === 'edit' && deck.version === newest.version;
+    $('version').textContent = `Newest version: ${newest.version}${newest.offline ? ' (GitHub is out of reach: this is the last one downloaded)' : ''}.` +
+      (deck.kind === 'edit' ? (same ? ' The Deck has it.' : ` The Deck has ${deck.version}.`) : '') + ' Installing keeps your presets.';
+    $('install').textContent = same ? 'Install again' : 'Install';
+    $('install').classList.toggle('main', !same);
+  }
+  if (deck.busy) say(deck.progress, '', 'installed');
+  buttons();
+}
+async function load() {
+  try {
+    const p = await ask('load');
+    if (changed) { say("The Deck is connected. Save puts what's on this page on it."); return; }
+    use(p);
+    say('');
+  } catch (e) { say(e.message, 'bad'); }
+}
+const events = new EventSource(`/events?t=${token}`);
+events.onmessage = (e) => {
+  const was = deck;
+  deck = JSON.parse(e.data);
+  showDeck();
+  if (deck.kind === 'edit' && was.kind !== 'edit') load();
+};
+events.onerror = () => { deck = { kind: 'none' }; buttons(); say('The app has stopped. Close this page and start it again.', 'bad'); };
+
+$('save').onclick = async () => {
+  if (!await check()) return;
+  $('save').disabled = true;
+  say('Saving...');
+  try {
+    const { same } = await ask('save', data);
+    changed = false;
+    say(same ? 'The Deck has all of this already.' : "Sent. The Deck's display says SAVED when it has it. Then press its knob.", 'good');
+  } catch (e) { say(e.message, 'bad'); }
+  buttons();
+};
+$('keep').onclick = async () => {
+  if (!await check()) return;
+  try {
+    const { text } = await ask('text', data), url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    make('a', { href: url, download: 'PRESETS.TXT' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) { say(e.message, 'bad'); }
+};
+$('open').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const [file] = $('file').files;
+  $('file').value = '';
+  if (!file) return;
+  try {
+    use(await ask('parse', { text: await file.text() }));
+    changed = true;
+    say(`Opened ${file.name}. Not on the Deck yet.`);
+  } catch (e) { say(e.message, 'bad'); }
+};
+$('install').onclick = async () => {
+  $('install').disabled = true;
+  say('Getting the newest firmware...', '', 'installed');
+  try {
+    const { version } = await ask('install', {});
+    say(`Version ${version} is installed. The Deck has restarted.`, 'good', 'installed');
+  } catch (e) { say(e.message, 'bad', 'installed'); }
+  buttons();
+};
+async function firmware() {
+  try { newest = await ask('firmware'); showDeck(); } catch (e) {
+    $('version').textContent = e.message[0].toUpperCase() + e.message.slice(1) + '.';
+  }
+}
+addEventListener('beforeunload', (e) => { if (changed && Object.keys(data.presets).length + data.pcs.length) e.preventDefault(); });
+showDeck();
+draw();
+firmware();
+</script>
+</body>
+</html>

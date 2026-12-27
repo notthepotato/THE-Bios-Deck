@@ -1,6 +1,8 @@
 // Runs the Deck's firmware in an emulated RP2040, from picking a brand to the BIOS.
 //   npm install && node run.mjs path/to/bios-deck.elf
 import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Board, KNOB, LEFT, RIGHT } from './board.mjs';
@@ -11,8 +13,8 @@ const here = dirname(fileURLToPath(import.meta.url)), src = join(here, '..', '..
 const F2 = 0x3b, F12 = 0x45, DEL = 0x4c;
 
 // The pictures the screens should show, drawn on this computer by the same code
-const render = '/tmp/bios-deck-render';
-execFileSync('cc', ['-std=c11', `-I${src}`, join(here, '..', 'render.c'), ...['deck.c', 'brands.c', 'screen.c'].map((f) => join(src, f)), '-o', render]);
+const render = `/tmp/bios-deck-render-${process.pid}`;   // one each, so parts can run side by side
+execFileSync('cc', ['-std=c11', `-I${src}`, join(here, '..', 'render.c'), ...['deck.c', 'brands.c', 'presets.c', 'screen.c'].map((f) => join(src, f)), '-o', render]);
 const pictures = {};
 const lines = execFileSync(render, { encoding: 'utf8' }).split('\n');
 for (let i = 0; i + 32 < lines.length; i += 33) pictures[lines[i]] = lines.slice(i + 1, i + 33).join('\n') + '\n';
@@ -177,6 +179,96 @@ const parts = {
     b = new Board(elf, b.savedFlash());
     b.run(300);
     shows(b, 'menu-01', '... and it can save again');
+  },
+
+  'presets, and changing them on a PC'() {
+    let b = new Board(elf);
+    b.run(300);
+    b.pc.find('windows');
+    b.press(KNOB, 1000);
+    shows(b, 'top-0', 'holding the knob opens the menu');
+    b.turn(1);
+    shows(b, 'top-1', 'presets');
+    b.press(KNOB);
+    shows(b, 'preset-0', 'the first one');
+    check(b.pc.chords().length === 0, 'nothing typed so far');
+    b.press(LEFT);
+    b.run(200);
+    check(JSON.stringify(b.pc.chords()) === '[[1,6]]' && !b.pc.stuck, 'the left key: Ctrl+C, once');
+    b.turn(1);
+    b.press(RIGHT);
+    b.run(200);
+    check(JSON.stringify(b.pc.chords()) === '[[8,15]]' && !b.pc.stuck, 'the next one, right key: Win+L');
+    b.run(3500);
+    b = new Board(elf, b.savedFlash());
+    b.run(300);
+    shows(b, 'preset-1', 'still there after a power cut');
+
+    b.pc.find('windows');
+    b.press(KNOB, 1000);
+    b.turn(1);
+    b.press(KNOB);
+    b.run(600);
+    shows(b, 'edit', 'edit');
+    b.pc.findDrive();
+    check(b.pc.device[10] === 2 && b.pc.config[14] === 8, 'now the PC finds a drive');
+    const image = join(tmpdir(), `bios-deck-drive-${process.pid}.img`);
+    const m = (tool, ...args) => execFileSync(tool, args, { encoding: 'utf8', env: { ...process.env, MTOOLS_SKIP_CHECK: '0' } });
+    const drive = b.pc.readDrive();
+    writeFileSync(image, drive);
+    execFileSync('fsck.vfat', ['-n', image]);
+    check(true, 'with a file system in order');
+    check(m('mtype', '-i', image, '::PRESETS.TXT').includes('preset WINDOWS'), 'and PRESETS.TXT on it');
+    check(m('mtype', '-i', image, '::INFO.TXT').startsWith('BIOS Deck 1.'), 'INFO.TXT says the version');
+    const put = (name, text) => {
+      const file = `${image}.txt`, before = b.pc.readDrive();
+      writeFileSync(image, before);
+      writeFileSync(file, text);
+      m('mcopy', '-o', '-i', image, file, `::${name}`);
+      b.pc.writeDrive(before, new Uint8Array(readFileSync(image)));
+      b.run(1200);
+    };
+    put('note.txt', 'Windows leaves files of its own');
+    shows(b, 'edit', "another file changes nothing");
+    put('PRESETS.TXT', 'preset A\nleft Foo\nend\n');
+    check(b.oled.picture() !== pictures.edit, "the display says when something's wrong");
+    const long = '# a long note, so that the file takes several sectors\n'.repeat(20);
+    put('PRESETS.TXT', `${long}preset HELLO\n left "Hi, Bob!" Enter\n right Win+R Wait "cmd"\npc LAB\n bios F1\n boot F10\nend\n`);
+    check(b.pc.scsi([0x1b, 0, 0, 0, 2]).ok, 'ejecting it');
+    b.run(700);
+    b.pc.find('windows');
+    b.pc.chords();
+    b.press(LEFT);
+    b.run(1500);
+    const typed = b.pc.chords();
+    check(JSON.stringify(typed) === JSON.stringify([[2, 11], [0, 12], [0, 54], [0, 44], [2, 5], [0, 18], [0, 5], [2, 30], [0, 40]]), 'the new preset types "Hi, Bob!" and Enter', JSON.stringify(typed));
+    b = new Board(elf, b.savedFlash());
+    b.run(300);
+    b.pc.find('windows');
+    b.press(RIGHT);
+    b.run(1500);
+    check(b.pc.chords().length === 4, 'kept without power');
+    b.press(KNOB, 1000);
+    b.turn(-1);
+    b.press(KNOB);
+    b.turn(-1);
+    b.press(LEFT);
+    b.pc.find('bios');
+    b.run(1500);
+    check(only_key(b.pc.typed(), 0x3a), "my own PC, one click left: F1");
+    b.press(KNOB);
+
+    b.press(KNOB, 1000);
+    b.turn(-1);
+    b.press(KNOB);
+    b.run(600);
+    b.pc.findDrive();
+    const before = b.pc.readDrive();
+    writeFileSync(image, before);
+    writeFileSync(`${image}.txt`, 'x');
+    m('mcopy', '-o', '-i', image, `${image}.txt`, '::UPDATE');
+    b.pc.writeDrive(before, new Uint8Array(readFileSync(image)));
+    check(b.runIntoBootloader(), 'a file called UPDATE: ready for a new .uf2');
   },
 
   'no display, and new firmware'() {
