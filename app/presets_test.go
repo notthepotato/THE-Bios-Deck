@@ -43,14 +43,16 @@ func TestSameAsFirmware(t *testing.T) {
 		binary.Write(&in, binary.LittleEndian, uint32(len(text)))
 		in.WriteString(text)
 	}
-	cmd := exec.Command(check)
-	cmd.Stdin = &in
-	out, err := cmd.Output()
+	file := filepath.Join(t.TempDir(), "texts")
+	if err := os.WriteFile(file, in.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(check, file).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	good := 0
-	answers := strings.Split(string(out), "\n")
+	answers := strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
 	for i, text := range texts {
 		mine := "0 "
 		if _, bad := parse(text); bad != nil {
@@ -97,6 +99,7 @@ func TestUF2(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, _ := os.ReadFile(filepath.Join("..", "firmware", "src", "config.h"))
+	config = bytes.ReplaceAll(config, []byte("\r\n"), []byte("\n"))
 	parts := strings.Split(f.Version, ".")
 	if !strings.Contains(string(config), "VERSION_MAJOR     "+parts[0]+"\n") || !strings.Contains(string(config), "VERSION_MINOR     "+parts[1]+"\n") {
 		t.Fatalf("firmware/prebuilt/bios-deck.uf2 is version %s, which isn't config.h's", f.Version)

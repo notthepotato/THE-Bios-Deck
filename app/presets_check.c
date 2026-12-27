@@ -6,13 +6,15 @@
 
 #include "presets.h"
 
-int main(void) {
+int main(int n_args, char **args) {
+    FILE *in = n_args > 1 ? fopen(args[1], "rb") : NULL;   // not stdin: Windows would change it
+    if (!in) return 1;
     static presets_t p;
     unsigned char head[4];
-    while (fread(head, 1, 4, stdin) == 4) {
+    while (fread(head, 1, 4, in) == 4) {
         size_t n = head[0] | head[1] << 8;
         char *text = malloc(n + 1);
-        if (fread(text, 1, n, stdin) != n) return 1;
+        if (fread(text, 1, n, in) != n) return 1;
         const char *why;
         int line = presets_parse(&p, text, n, &why);
         printf("%d %s\n", line, line ? why : "");
