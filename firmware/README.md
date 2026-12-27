@@ -54,7 +54,7 @@ A file called `UPDATE` on the drive makes the Deck restart as `RPI-RP2`, ready f
 ## A new version
 
 1. Change the version in `src/config.h`, build, and copy `build/bios-deck.uf2` to `prebuilt/`. The app gets that one from `master`, so it doesn't need a release.
-2. On GitHub, publish a release with a new tag like `v1.2`. When the tests have passed, GitHub adds the firmware and the app for Windows and Linux to it.
+2. On GitHub, publish a release with a new tag like `v1.2`, or `v1.2.1` if only the app is new. When the tests have passed, GitHub adds the firmware and the app for Windows and Linux to it.
 
 ## The demo
 

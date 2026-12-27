@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app in a browser, with folders that stand for the Deck's drives:
 pip install playwright && playwright install chromium && python3 app/app_test.py path/to/the/app [pictures]"""
+import os
 import pathlib
 import shutil
 import subprocess
@@ -52,7 +53,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         (made / "PRESETS.TXT").write_bytes(b"preset COPY\r\n left Ctrl+C\r\n right Ctrl+V\r\npc LAB\r\n bios F1\r\n boot F10 Esc\r\nend\r\n")
         made.rename(deck)
 
-    app = subprocess.Popen([exe, "-no-browser", "-drives", drives, "-firmware", uf2], stdout=subprocess.PIPE, text=True)
+    # Its own place to keep things, on both systems
+    env = {**os.environ, "XDG_CACHE_HOME": tmp, "LocalAppData": tmp}
+    app = subprocess.Popen([exe, "-no-browser", "-drives", drives, "-firmware", uf2], stdout=subprocess.PIPE, text=True, env=env)
     url = app.stdout.readline().strip()
     for bad, what in ((url[:-1] + "x", "a wrong token"), (url.split("?")[0] + "load", "no token")):
         try:
@@ -149,6 +152,22 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     thread.join()
     check(got == [uf2.read_bytes()], "the whole file, unchanged")
     says("#deck", "Connect the Deck", "and the Deck is a keyboard again")
+    def back():
+        return page.evaluate("getComputedStyle(document.body).backgroundColor")
+
+    light = back()
+    check(page.text_content("#theme") == "Dark mode", "light, like the computer")
+    page.click("#theme")
+    check(back() != light and page.text_content("#theme") == "Light mode", "dark mode")
+    until((pathlib.Path(tmp) / "BIOS Deck" / "theme.txt").exists)
+    page.reload()
+    says("#version", "Newest version: 1.", "opened again")
+    check(back() != light, "... still dark")
+    picture("dark")
+    page.click("#theme")
+    check(back() == light, "and light again")
+    page.emulate_media(color_scheme="dark")
+    check(back() == light, "the switch wins over the computer's own")
     page.set_viewport_size({"width": 400, "height": 800})
     check(page.evaluate("document.documentElement.scrollWidth") <= 400, "fits a narrow window")
     browser.close()

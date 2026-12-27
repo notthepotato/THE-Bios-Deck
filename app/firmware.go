@@ -83,12 +83,15 @@ func get(url, accept string) ([]byte, error) {
 	return data, err
 }
 
-func keptFile() string {
+func keptFile() string { return kept("bios-deck.uf2") }
+
+// kept says where the app keeps a file between runs
+func kept(name string) string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "BIOS Deck", "bios-deck.uf2")
+	return filepath.Join(dir, "BIOS Deck", name)
 }
 
 func gitSha(data []byte) string {

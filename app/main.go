@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -153,6 +155,26 @@ func (a *app) save(r *http.Request) (any, error) {
 	return map[string]bool{"same": false}, nil
 }
 
+// The page has another address at every start, so the browser can't remember this for it.
+func (a *app) theme(r *http.Request) (any, error) {
+	var name string
+	if err := body(r, &name); err != nil || (name != "dark" && name != "light") {
+		return nil, errors.New("no such theme")
+	}
+	if to := kept("theme.txt"); to != "" && os.MkdirAll(filepath.Dir(to), 0o755) == nil {
+		os.WriteFile(to, []byte(name), 0o644) // if it can't, it's like the computer next time
+	}
+	return name, nil
+}
+
+func themed() []byte {
+	name, _ := os.ReadFile(kept("theme.txt"))
+	if s := string(name); s == "dark" || s == "light" {
+		return bytes.Replace(page, []byte(`data-theme=""`), []byte(`data-theme="`+s+`"`), 1)
+	}
+	return page
+}
+
 func (a *app) firmware(*http.Request) (any, error) {
 	f, err := newestFirmware(a.uf2)
 	if err != nil {
@@ -242,11 +264,12 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(page)
+		w.Write(themed())
 	}))
 	mux.HandleFunc("/events", a.guard(a.events))
 	mux.HandleFunc("/load", a.guard(answer("GET", a.load)))
 	mux.HandleFunc("/firmware", a.guard(answer("GET", a.firmware)))
+	mux.HandleFunc("/theme", a.guard(answer("POST", a.theme)))
 	mux.HandleFunc("/check", a.guard(answer("POST", a.check)))
 	mux.HandleFunc("/text", a.guard(answer("POST", a.text)))
 	mux.HandleFunc("/parse", a.guard(answer("POST", a.parse)))

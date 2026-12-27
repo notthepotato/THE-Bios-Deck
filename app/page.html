@@ -1,12 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BIOS Deck</title>
 <style>
 :root { color-scheme: light dark; --back: #f4f5f7; --card: #fff; --line: #d3d8de; --text: #151b22; --dim: #5b6673; --main: #1d5fd1; --on: #fff; --good: #17703a; --bad: #b3261e; }
-@media (prefers-color-scheme: dark) { :root { --back: #0e1115; --card: #181d23; --line: #343c46; --text: #e7ebef; --dim: #9aa6b2; --main: #6ea3ff; --on: #0b1220; --good: #6fd394; --bad: #ff9d92; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --back: #0e1115; --card: #181d23; --line: #343c46; --text: #e7ebef; --dim: #9aa6b2; --main: #6ea3ff; --on: #0b1220; --good: #6fd394; --bad: #ff9d92; } }
+:root[data-theme=dark] { color-scheme: dark; --back: #0e1115; --card: #181d23; --line: #343c46; --text: #e7ebef; --dim: #9aa6b2; --main: #6ea3ff; --on: #0b1220; --good: #6fd394; --bad: #ff9d92; }
+:root[data-theme=light] { color-scheme: light; }
+.head { display: flex; justify-content: space-between; align-items: center; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--back); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
 main { max-width: 960px; margin: 0 auto; padding: 20px 18px 90px; }
@@ -43,7 +46,7 @@ code { font-family: ui-monospace, Consolas, monospace; color: var(--text); }
 </head>
 <body>
 <main>
-  <h1>BIOS Deck</h1>
+  <div class="head"><h1>BIOS Deck</h1><button id="theme"></button></div>
   <section class="card" id="deck" aria-live="polite"></section>
 
   <h2>Presets</h2>
@@ -311,6 +314,18 @@ async function firmware() {
   }
 }
 addEventListener('beforeunload', (e) => { if (changed && Object.keys(data.presets).length + data.pcs.length) e.preventDefault(); });
+
+/* ---- light or dark: like the computer, until it's switched here ---- */
+const system = matchMedia('(prefers-color-scheme: dark)'), root = document.documentElement;
+const isDark = () => (root.dataset.theme || (system.matches ? 'dark' : 'light')) === 'dark';
+const nameTheme = () => { $('theme').textContent = isDark() ? 'Light mode' : 'Dark mode'; };
+system.onchange = nameTheme;
+$('theme').onclick = () => {
+  root.dataset.theme = isDark() ? 'light' : 'dark';
+  nameTheme();
+  ask('theme', root.dataset.theme).catch((e) => say(e.message, 'bad'));
+};
+nameTheme();
 showDeck();
 draw();
 firmware();

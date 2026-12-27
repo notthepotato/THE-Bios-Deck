@@ -103,7 +103,8 @@ jobs:
       - name: The tag matches the firmware version
         run: |
           version=$(sed -n 's/#define VERSION_M[A-Z]* *\([0-9]*\)$/\1/p' firmware/src/config.h | paste -sd.)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, but config.h says $version"; exit 1; }
+          # v1.2.1 is a new app with firmware 1.2
+          [[ "$GITHUB_REF_NAME" = "v$version" || "$GITHUB_REF_NAME" =~ ^v${version/./\\.}\.[0-9]+$ ]] || { echo "Tag $GITHUB_REF_NAME, but config.h says $version"; exit 1; }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
