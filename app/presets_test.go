@@ -104,6 +104,10 @@ func TestUF2(t *testing.T) {
 	if !strings.Contains(string(config), "VERSION_MAJOR     "+parts[0]+"\n") || !strings.Contains(string(config), "VERSION_MINOR     "+parts[1]+"\n") {
 		t.Fatalf("firmware/prebuilt/bios-deck.uf2 is version %s, which isn't config.h's", f.Version)
 	}
+	release, _ := os.ReadFile("version.txt")
+	if v := strings.TrimSpace(string(release)); v != f.Version && !strings.HasPrefix(v, f.Version+".") {
+		t.Fatalf("app/version.txt says %s: it has to start with the firmware's version, %s", v, f.Version)
+	}
 	if _, err := checkUF2(data[:len(data)-512]); err == nil {
 		t.Fatal("a cut off file is fine?")
 	}

@@ -1,7 +1,8 @@
 name: Firmware
 
 # Every push: tests the Deck's logic, builds the firmware, and runs it in an emulated RP2040.
-# The .uf2 and the app are under the run's "Artifacts". A tag like v1.2 also puts them in a release.
+# The .uf2 and the app are under the run's "Artifacts". On master, a new
+# number in app/version.txt also puts them in a release.
 on:
   push:
   pull_request:
@@ -88,40 +89,57 @@ jobs:
           path: pictures
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/master' && github.event_name != 'pull_request')
     needs: [firmware, demo, app]
+    concurrency: release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: "*[Aa]pp*"
           path: files
           merge-multiple: true
-      - name: The tag matches the firmware version
-        run: |
-          version=$(sed -n 's/#define VERSION_M[A-Z]* *\([0-9]*\)$/\1/p' firmware/src/config.h | paste -sd.)
-          # v1.2.1 is a new app with firmware 1.2
-          [[ "$GITHUB_REF_NAME" = "v$version" || "$GITHUB_REF_NAME" =~ ^v${version/./\\.}\.[0-9]+$ ]] || { echo "Tag $GITHUB_REF_NAME, but config.h says $version"; exit 1; }
-      - name: Publish
+      # On master, a new number in app/version.txt makes a new release. A tag made by hand works too.
+      - name: Which version
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(tr -d '[:space:]' < app/version.txt)"
+          if [[ "$GITHUB_REF" = refs/tags/* ]]; then
+            test "$tag" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, but app/version.txt says $tag"; exit 1; }
+          elif gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent 2> error; then
+            echo "$tag is out already"
+            git diff --quiet "$tag" HEAD -- app firmware/prebuilt || echo "::warning::The app or the firmware is newer than release $tag. To release it, raise app/version.txt."
+            exit 0
+          elif ! grep -q "HTTP 404" error; then
+            cat error; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Publish
+        if: steps.version.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           cp firmware/prebuilt/bios-deck.uf2 files/   # the one the app installs, too
           cd files && ls -l bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe
           cat > ../notes.md <<EOF
           **BIOS-Deck-App.exe** (Windows) and **bios-deck-app-linux** edit the Deck's presets and install the newest firmware. Windows may warn that it doesn't know the program, because it isn't signed: **More info > Run anyway**.
 
-          **bios-deck.uf2** is the firmware on its own: [how to install it](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#installing-the-firmware).
+          **bios-deck.uf2** is the firmware on its own: [how to install it](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md#installing-the-firmware).
 
           This is a pre-release: it's tested in an emulator, but not yet on a real board.
           EOF
           # The release exists already if it was made on the website: then it only gets the files.
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe --clobber
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe --clobber
           else
-            gh release create "$GITHUB_REF_NAME" bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe --prerelease \
-              --title "BIOS Deck $GITHUB_REF_NAME" --notes-file ../notes.md
+            gh release create "$TAG" bios-deck.uf2 bios-deck-app-linux BIOS-Deck-App.exe --prerelease --target "$GITHUB_SHA" \
+              --title "BIOS Deck $TAG" --notes-file ../notes.md
           fi
